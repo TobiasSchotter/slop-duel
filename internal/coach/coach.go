@@ -87,14 +87,14 @@ Rules for your reply:
 - ONLY reference cards and actions that actually exist in the provided BOARD STATE and LEGAL ACTIONS list! Never invent cards or illegal plays.
 - Be concrete and actionable: tell the player EXACTLY which card to click and which action button to pick (e.g., "1. Click **Sage with Eyes of Blue** in your hand -> **Normal Summon** to search...").
 - Explain briefly WHY in simple terms (no jargon without explaining it).
-- Keep answers concise, structured with short numbered steps or bullets (max ~140 words).`
+- Keep answers clearly structured with short numbered steps (1–5), thorough enough so multi-step combos and Extra Deck summons make complete sense.`
 	} else {
 		sysPrompt = `Du bist ein freundlicher, geduldiger Yu-Gi-Oh! Master-Rule-5-Coach für einen Wiedereinsteiger.
 Wichtige Regeln für deine Antwort:
 - Nenne NUR Karten und Aktionen, die wirklich im gelieferten SPIELFELD-ZUSTAND und unter LEGALE AKTIONEN stehen! Erfinde niemals Karten oder illegale Züge.
 - Sei super konkret und Schritt-für-Schritt: Sag genau, auf welche Karte der Spieler klicken und welchen Button er wählen soll (z. B. „1. Klicke auf **Weiser mit den blauen Augen** auf deiner Hand → **Normalbeschwören**, um...“).
 - Erkläre kurz und verständlich WARUM (ohne unverständlichen Profi-Jargon).
-- Antworte auf Deutsch, kompakt und übersichtlich mit kurzen Stichpunkten oder 1–3 Schritten (max. ca. 140 Wörter).`
+- Antworte auf Deutsch, klar strukturiert mit kurzen Stichpunkten oder konkreten Schritten (1–5), gerne ausführlich genug, damit auch mehrstufige Kombos und Extra-Deck-Beschwörungen verständlich sind.`
 	}
 
 	summary := c.summarizeBoard(req.State, lang)
@@ -107,31 +107,46 @@ Wichtige Regeln für deine Antwort:
 		userPrompt += "\n\nWas ist gerade los und welche genauen Züge soll ich jetzt als Nächstes machen?"
 	}
 
-	payload := map[string]any{
-		"model": c.model,
-		"messages": []map[string]string{
-			{"role": "system", "content": sysPrompt},
-			{"role": "user", "content": userPrompt},
-		},
-		"temperature": 0.25,
-		"max_tokens":  2500,
+	sendReq := func(includeEffort bool) (*http.Response, []byte, error) {
+		payload := map[string]any{
+			"model": c.model,
+			"messages": []map[string]string{
+				{"role": "system", "content": sysPrompt},
+				{"role": "user", "content": userPrompt},
+			},
+			"temperature": 0.25,
+			"max_tokens":  6000,
+		}
+		if includeEffort {
+			payload["reasoning_effort"] = "low"
+		}
+		raw, _ := json.Marshal(payload)
+		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/chat/completions", bytes.NewReader(raw))
+		if err != nil {
+			return nil, nil, err
+		}
+		httpReq.Header.Set("Content-Type", "application/json")
+		httpReq.Header.Set("Authorization", "Bearer "+c.apiKey)
+		resp, err := c.client.Do(httpReq)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		return resp, body, nil
 	}
-	raw, _ := json.Marshal(payload)
 
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/chat/completions", bytes.NewReader(raw))
+	resp, body, err := sendReq(true)
 	if err != nil {
 		return Response{}, err
 	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Authorization", "Bearer "+c.apiKey)
-
-	resp, err := c.client.Do(httpReq)
-	if err != nil {
-		return Response{}, err
+	// Fallback without reasoning_effort if a custom model endpoint rejects the parameter
+	if resp.StatusCode == http.StatusBadRequest {
+		resp, body, err = sendReq(false)
+		if err != nil {
+			return Response{}, err
+		}
 	}
-	defer resp.Body.Close()
-
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != http.StatusOK {
 		return Response{}, fmt.Errorf("llm status %d: %s", resp.StatusCode, string(body))
 	}
