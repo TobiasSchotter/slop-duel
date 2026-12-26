@@ -1,0 +1,1036 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  BookOpen,
+  Bot,
+  Check,
+  Crosshair,
+  Flag,
+  Layers,
+  Pause,
+  Play,
+  RotateCcw,
+  SkipForward,
+  Sparkles,
+  Swords,
+  Trophy,
+  X,
+} from 'lucide-react';
+import { askCoach } from '../api';
+import { t } from '../i18n';
+import {
+  BoardState,
+  cardArtUrl,
+  CardView,
+  Lang,
+  LOC,
+  POS,
+  PromptCard,
+} from '../types';
+import { CardInspector } from './CardInspector';
+import { HumanActionPayload, isFieldTargetPrompt, PromptModal } from './PromptModal';
+
+interface Props {
+  state: BoardState;
+  lang: Lang;
+  beginnerHelp: boolean;
+  onAction: (action: HumanActionPayload) => void;
+  onUndo: () => void;
+  onUpdateSettings: (patch: { speed?: string; paused?: boolean; chain_mode?: string }) => void;
+  onStepBot: () => void;
+  onSurrender: () => void;
+  onRematch: () => void;
+  onBackLobby: () => void;
+  onOpenRules: () => void;
+}
+
+interface CardActionOpt {
+  label: string;
+  cmd: string;
+  index: number;
+  accent: string;
+}
+
+export const DuelArena: React.FC<Props> = ({
+  state,
+  lang,
+  beginnerHelp,
+  onAction,
+  onUndo,
+  onUpdateSettings,
+  onStepBot,
+  onSurrender,
+  onRematch,
+  onBackLobby,
+  onOpenRules,
+}) => {
+  const [inspectCard, setInspectCard] = useState<{ code: number; live?: CardView } | null>(null);
+  const [actionMenu, setActionMenu] = useState<{
+    title: string;
+    code: number;
+    actions: CardActionOpt[];
+  } | null>(null);
+  const [pileModal, setPileModal] = useState<{ title: string; cards: CardView[] } | null>(null);
+  const [coachText, setCoachText] = useState<string>('');
+  const [coachLoading, setCoachLoading] = useState(false);
+  const [mobilePanel, setMobilePanel] = useState<'none' | 'inspector' | 'log'>('none');
+  const [fieldSelected, setFieldSelected] = useState<number[]>([]);
+
+  const prompt = state.prompt;
+  const fieldTargetMode = isFieldTargetPrompt(prompt);
+
+  useEffect(() => {
+    setFieldSelected([]);
+  }, [prompt]);
+
+  const targetByKey = useMemo(() => {
+    const map = new Map<string, PromptCard>();
+    if (!fieldTargetMode || !prompt?.cards) return map;
+    for (const c of prompt.cards) {
+      map.set(`${c.controller}:${c.location}:${c.sequence}`, c);
+    }
+    return map;
+  }, [fieldTargetMode, prompt]);
+
+  const isMyPrompt = prompt && prompt.player === 0;
+  const isMyIdle = isMyPrompt && prompt.kind === 'idle';
+  const isMyBattle = isMyPrompt && prompt.kind === 'battle';
+
+  // Map every playable card location+sequence -> available actions
+  const actionsByKey = useMemo(() => {
+    const map = new Map<string, CardActionOpt[]>();
+    if (!prompt || prompt.player !== 0) return map;
+
+    const push = (pc: PromptCard, cmd: string, label: string, accent: string) => {
+      const key = `${pc.controller}:${pc.location}:${pc.sequence}`;
+      const list = map.get(key) || [];
+      list.push({ cmd, index: pc.index, label, accent });
+      map.set(key, list);
+    };
+
+    if (prompt.kind === 'idle') {
+      (prompt.summons || []).forEach((c) => push(c, 'summon', t('summon', lang), 'bg-amber-500 text-obsidian'));
+      (prompt.spsummons || []).forEach((c) => push(c, 'spsummon', t('spsummon', lang), 'bg-cyan-400 text-obsidian'));
+      (prompt.activates || []).forEach((c) =>
+        push(
+          c,
+          'activate',
+          c.effect_text ? `${t('activate', lang)}: ${c.effect_text}` : t('activate', lang),
+          'bg-emerald-400 text-obsidian',
+        ),
+      );
+      (prompt.msets || []).forEach((c) => push(c, 'mset', t('mset', lang), 'bg-slate-700 text-white'));
+      (prompt.ssets || []).forEach((c) => push(c, 'sset', t('sset', lang), 'bg-slate-700 text-white'));
+      (prompt.repos || []).forEach((c) => push(c, 'reposition', t('reposition', lang), 'bg-sky-500 text-obsidian'));
+    } else if (prompt.kind === 'battle') {
+      (prompt.attacks || []).forEach((c) =>
+        push(
+          c,
+          'attack',
+          c.direct_atk ? t('directAttack', lang) : t('attack', lang),
+          'bg-rose-500 text-white',
+        ),
+      );
+      (prompt.activates || []).forEach((c) =>
+        push(
+          c,
+          'activate',
+          c.effect_text ? `${t('activate', lang)}: ${c.effect_text}` : t('activate', lang),
+          'bg-emerald-400 text-obsidian',
+        ),
+      );
+    }
+    return map;
+  }, [prompt, lang]);
+
+  // Extra deck actions (spsummon / activate from LocationExtra)
+  const extraDeckActions = useMemo(() => {
+    const out: { card: PromptCard; cmd: string; label: string }[] = [];
+    if (!prompt || prompt.player !== 0) return out;
+    if (prompt.kind === 'idle') {
+      (prompt.spsummons || [])
+        .filter((c) => c.location === LOC.EXTRA)
+        .forEach((c) => out.push({ card: c, cmd: 'spsummon', label: t('spsummon', lang) }));
+      (prompt.activates || [])
+        .filter((c) => c.location === LOC.EXTRA)
+        .forEach((c) => out.push({ card: c, cmd: 'activate', label: t('activate', lang) }));
+    }
+    return out;
+  }, [prompt, lang]);
+
+  const gyActions = useMemo(() => {
+    const out: { card: PromptCard; cmd: string; label: string }[] = [];
+    if (!prompt || prompt.player !== 0) return out;
+    (prompt.activates || [])
+      .filter((c) => c.location === LOC.GRAVE)
+      .forEach((c) => out.push({ card: c, cmd: 'activate', label: t('activate', lang) }));
+    (prompt.spsummons || [])
+      .filter((c) => c.location === LOC.GRAVE)
+      .forEach((c) => out.push({ card: c, cmd: 'spsummon', label: t('spsummon', lang) }));
+    return out;
+  }, [prompt, lang]);
+
+  const handleCardClick = (cv: CardView) => {
+    if (!cv.hidden && cv.code) {
+      setInspectCard({ code: cv.code, live: cv });
+    }
+    const key = `${cv.controller}:${cv.location}:${cv.sequence}`;
+
+    // Direct on-board targeting mode (e.g. MST, Book of Moon, Tribute): click glowing targets right on the field!
+    if (fieldTargetMode && prompt) {
+      const target = targetByKey.get(key);
+      if (!target) return;
+      const min = prompt.min || 1;
+      const max = prompt.max || 1;
+      if (fieldSelected.includes(target.index)) {
+        // Clicking an already-selected single target confirms immediately for snappy Master-Duel feel!
+        if (fieldSelected.length >= min && max === 1) {
+          onAction({ indices: fieldSelected });
+          setFieldSelected([]);
+          return;
+        }
+        setFieldSelected(fieldSelected.filter((x) => x !== target.index));
+      } else if (fieldSelected.length < max) {
+        setFieldSelected([...fieldSelected, target.index]);
+      } else if (max === 1) {
+        setFieldSelected([target.index]);
+      }
+      return;
+    }
+
+    const acts = actionsByKey.get(key);
+    if (acts && acts.length > 0) {
+      setActionMenu({
+        title: (lang === 'de' ? cv.name_de : cv.name_en) || 'Card',
+        code: cv.code,
+        actions: acts,
+      });
+    }
+  };
+
+  const triggerCoach = async () => {
+    setCoachLoading(true);
+    try {
+      const res = await askCoach(lang, state);
+      setCoachText(res.advice);
+    } catch {
+      setCoachText(lang === 'de' ? 'KI-Coach nicht erreichbar.' : 'AI Coach unreachable.');
+    } finally {
+      setCoachLoading(false);
+    }
+  };
+
+  const rawP0 = state.players[0];
+  const rawP1 = state.players[1];
+  const p0 = {
+    ...rawP0,
+    hand: rawP0.hand || [],
+    mzone: rawP0.mzone || [],
+    szone: rawP0.szone || [],
+    grave: rawP0.grave || [],
+    banished: rawP0.banished || [],
+    extra: rawP0.extra || [],
+  };
+  const p1 = {
+    ...rawP1,
+    hand: rawP1.hand || [],
+    mzone: rawP1.mzone || [],
+    szone: rawP1.szone || [],
+    grave: rawP1.grave || [],
+    banished: rawP1.banished || [],
+    extra: rawP1.extra || [],
+  };
+  const phases = ['DP', 'SP', 'MP1', 'BP', 'MP2', 'EP'];
+
+  const renderSlot = (
+    cv: CardView | null,
+    label: string,
+    isOpp: boolean,
+    isMonster = true,
+  ) => {
+    if (!cv) {
+      return (
+        <div className="h-full max-h-full aspect-[59/86] max-w-full mx-auto rounded-md border border-borderline/60 bg-slate-900/35 flex items-center justify-center text-[9px] text-slate-600 select-none">
+          {label}
+        </div>
+      );
+    }
+    const key = `${cv.controller}:${cv.location}:${cv.sequence}`;
+    const playable = !fieldTargetMode && (actionsByKey.get(key)?.length || 0) > 0;
+    const targetCard = fieldTargetMode ? targetByKey.get(key) : undefined;
+    const isTargeted = targetCard !== undefined && fieldSelected.includes(targetCard.index);
+    const isDef = isMonster && (cv.position & POS.DEFENSE) !== 0;
+    const isFaceDown = cv.hidden || (cv.position & POS.FACEDOWN) !== 0;
+
+    return (
+      <button
+        onMouseEnter={() => !cv.hidden && cv.code && setInspectCard({ code: cv.code, live: cv })}
+        onClick={() => handleCardClick(cv)}
+        className={`relative h-full max-h-full aspect-[59/86] max-w-full mx-auto rounded-md transition flex items-center justify-center ${
+          isTargeted
+            ? 'ring-2 ring-emerald-400 shadow-[0_0_18px_rgba(52,211,153,0.85)] z-20 scale-105'
+            : targetCard
+              ? isOpp
+                ? 'ring-2 ring-rose-500 shadow-[0_0_18px_rgba(244,63,94,0.85)] z-10 animate-pulse'
+                : 'ring-2 ring-cyan-400 shadow-[0_0_16px_rgba(56,189,248,0.8)] z-10 animate-pulse'
+              : playable && beginnerHelp
+                ? 'playable-glow z-10'
+                : fieldTargetMode
+                  ? 'opacity-45'
+                  : ''
+        }`}
+      >
+        <div
+          className={`w-full h-full rounded-md overflow-hidden border transition relative ${
+            isTargeted
+              ? 'border-emerald-400'
+              : targetCard
+                ? isOpp
+                  ? 'border-rose-400'
+                  : 'border-cyanfx'
+                : playable
+                  ? 'border-cyanfx'
+                  : isOpp
+                    ? 'border-rose-900/70'
+                    : 'border-slate-600/80'
+          } ${isDef ? 'rotate-90 scale-90' : ''} bg-slate-900`}
+        >
+          {isFaceDown ? (
+            !isOpp && cv.code > 0 ? (
+              <>
+                <img
+                  src={cardArtUrl(cv.code, 'small')}
+                  alt=""
+                  className="w-full h-full object-cover opacity-45 grayscale-[30%]"
+                />
+                <div className="absolute inset-0 bg-amber-950/35 flex items-center justify-center">
+                  <span className="px-1 py-0.5 rounded bg-obsidian/90 border border-amber-500/60 text-[8px] font-black text-amber-300 tracking-wider">
+                    SET
+                  </span>
+                </div>
+              </>
+            ) : (
+              <div className="w-full h-full bg-gradient-to-br from-amber-950 via-stone-900 to-slate-950 flex items-center justify-center text-[9px] font-black text-amber-500/80 border border-amber-800/40">
+                SET
+              </div>
+            )
+          ) : (
+            <img src={cardArtUrl(cv.code, 'small')} alt="" className="w-full h-full object-cover" />
+          )}
+        </div>
+        {isTargeted && (
+          <span className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-emerald-500 text-obsidian flex items-center justify-center shadow">
+            <Check className="w-3.5 h-3.5 stroke-[3]" />
+          </span>
+        )}
+        {targetCard && !isTargeted && (
+          <span
+            className={`absolute -top-1.5 left-1/2 -translate-x-1/2 px-1 rounded text-[8px] font-black whitespace-nowrap shadow ${
+              isOpp ? 'bg-rose-600 text-white' : 'bg-cyan-600 text-obsidian'
+            }`}
+          >
+            {isOpp ? 'ZIEL' : 'EIGEN'}
+          </span>
+        )}
+        {isMonster && !isFaceDown && (
+          <div className="absolute -bottom-1 inset-x-0 flex justify-center pointer-events-none">
+            <span className="px-1 rounded bg-obsidian/95 border border-borderline text-[8px] sm:text-[9px] font-mono font-bold leading-tight whitespace-nowrap shadow">
+              <span className="text-rose-300">{cv.attack}</span>
+              {cv.link ? (
+                <span className="text-blue-300 ml-0.5">L{cv.link}</span>
+              ) : (
+                <span className="text-sky-300">/{cv.defense}</span>
+              )}
+            </span>
+          </div>
+        )}
+        {cv.overlays && cv.overlays.length > 0 && (
+          <span className="absolute -top-1 -right-1 px-1 rounded-full bg-amber-500 text-obsidian text-[8px] font-black">
+            ×{cv.overlays.length}
+          </span>
+        )}
+      </button>
+    );
+  };
+
+  return (
+    <div className="h-[calc(100vh-44px)] flex flex-col overflow-hidden bg-obsidian">
+      {/* Top Control & Status Strip */}
+      <div className="px-3 py-1.5 bg-abyss border-b border-borderline flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-2">
+          <span className="px-2 py-0.5 rounded bg-panel border border-borderline font-bold text-gold">
+            {t('turn', lang)} {state.turn}
+          </span>
+          <span
+            className={`px-2 py-0.5 rounded font-bold ${
+              state.turn_player === 0 ? 'bg-cyan-500/20 text-cyan-300' : 'bg-rose-500/20 text-rose-300'
+            }`}
+          >
+            {state.turn_player === 0 ? t('yourTurn', lang) : t('botTurn', lang)}
+          </span>
+          {/* Phase Pills */}
+          <div className="hidden md:flex items-center gap-1 ml-1">
+            {phases.map((ph) => (
+              <span
+                key={ph}
+                className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                  state.phase_name === ph
+                    ? 'bg-gold text-obsidian shadow'
+                    : 'bg-panel text-slate-500 border border-borderline/60'
+                }`}
+              >
+                {ph}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* Pacing, Undo, Chain, Rules Controls */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            disabled={!state.can_undo}
+            onClick={onUndo}
+            className="px-2 py-1 rounded-lg bg-panel disabled:opacity-35 hover:bg-slate-800 border border-borderline text-slate-200 flex items-center gap-1"
+            title={t('undo', lang)}
+          >
+            <RotateCcw className="w-3.5 h-3.5 text-cyanfx" />
+            <span className="hidden sm:inline">{t('undo', lang)}</span>
+          </button>
+
+          <button
+            onClick={() => onUpdateSettings({ paused: !state.paused })}
+            className={`px-2 py-1 rounded-lg border flex items-center gap-1 ${
+              state.paused
+                ? 'bg-amber-500/20 border-gold text-gold'
+                : 'bg-panel border-borderline text-slate-200 hover:bg-slate-800'
+            }`}
+          >
+            {state.paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+            <span className="hidden sm:inline">{state.paused ? t('resume', lang) : t('pause', lang)}</span>
+          </button>
+
+          {state.paused && (
+            <button
+              onClick={onStepBot}
+              className="px-2 py-1 rounded-lg bg-cyan-500/20 border border-cyanfx text-cyan-200 flex items-center gap-1"
+            >
+              <SkipForward className="w-3.5 h-3.5" /> {t('step', lang)}
+            </button>
+          )}
+
+          <select
+            value={state.speed}
+            onChange={(e) => onUpdateSettings({ speed: e.target.value })}
+            className="px-2 py-1 rounded-lg bg-panel border border-borderline text-slate-200 text-xs"
+            title={t('speed', lang)}
+          >
+            <option value="slow">🐢 {lang === 'de' ? 'Lernmodus' : 'Slow'}</option>
+            <option value="normal">▶ Normal</option>
+            <option value="fast">⚡ {lang === 'de' ? 'Schnell' : 'Fast'}</option>
+          </select>
+
+          <button
+            onClick={() => {
+              const next =
+                state.chain_mode === 'auto' ? 'on' : state.chain_mode === 'on' ? 'off' : 'auto';
+              onUpdateSettings({ chain_mode: next });
+            }}
+            className={`px-2 py-1 rounded-lg border text-[11px] font-semibold ${
+              state.chain_mode === 'off'
+                ? 'bg-slate-800 border-slate-600 text-slate-400'
+                : state.chain_mode === 'on'
+                  ? 'bg-amber-950/60 border-gold text-gold'
+                  : 'bg-emerald-950/50 border-emerald-500/50 text-emerald-300'
+            }`}
+            title={
+              lang === 'de'
+                ? 'AUTO = nur bei echten Reaktionen fragen | ON = bei jedem Timing-Fenster fragen | OFF = nie fragen'
+                : 'AUTO = only prompt on real responses | ON = ask on every timing window | OFF = auto-pass'
+            }
+          >
+            Chain: {state.chain_mode.toUpperCase()}
+          </button>
+
+          <button
+            onClick={onOpenRules}
+            className="px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-gold/40 text-gold flex items-center gap-1 font-semibold"
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{t('navRules', lang)}</span>
+          </button>
+
+          <button
+            onClick={() => setMobilePanel(mobilePanel === 'inspector' ? 'none' : 'inspector')}
+            className="lg:hidden px-2 py-1 rounded-lg bg-panel border border-borderline text-cyanfx"
+          >
+            Info
+          </button>
+
+          <button
+            onClick={onSurrender}
+            className="p-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900 border border-rose-800 text-rose-300"
+            title={t('surrender', lang)}
+          >
+            <Flag className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Main 3-Column Arena */}
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
+        {/* Left: Card Inspector */}
+        <aside className="hidden lg:flex lg:col-span-3 flex-col bg-panel/70 border-r border-borderline overflow-hidden min-h-0">
+          <div className="px-3 py-1.5 border-b border-borderline text-xs font-bold text-slate-400 uppercase tracking-wider shrink-0">
+            {t('cardInspector', lang)}
+          </div>
+          <div className="flex-1 min-h-0 overflow-hidden">
+            <CardInspector
+              cardId={inspectCard?.code || null}
+              liveCard={inspectCard?.live}
+              lang={lang}
+              beginnerHelp={beginnerHelp}
+              onOpenRules={onOpenRules}
+            />
+          </div>
+        </aside>
+
+        {/* Center: Duel Field (100% viewport fit, zero scrolling!) */}
+        <main className="lg:col-span-6 duel-mat flex flex-col justify-between p-1.5 sm:p-2 overflow-hidden min-h-0 relative gap-1">
+          {/* Direct On-Board Target Selection Bar (Master Duel style!) */}
+          {fieldTargetMode && prompt ? (
+            <div className="shrink-0 px-3 py-1.5 rounded-xl bg-amber-950/90 border border-gold text-xs flex flex-wrap items-center justify-between gap-2 shadow-lg z-30">
+              <div className="flex items-center gap-2 min-w-0">
+                <Crosshair className="w-4 h-4 text-gold shrink-0" />
+                <span className="font-bold text-amber-100 truncate">
+                  {lang === 'de' ? prompt.title_de : prompt.title_en} —{' '}
+                  <span className="text-cyanfx font-normal">
+                    {lang === 'de'
+                      ? 'Klicke direkt auf das leuchtende Ziel auf dem Spielfeld!'
+                      : 'Click the glowing target directly on the field!'}
+                  </span>
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="font-mono text-[11px] text-gold font-bold">
+                  {fieldSelected.length}/{prompt.min || 1}
+                </span>
+                <button
+                  disabled={fieldSelected.length < (prompt.min || 1)}
+                  onClick={() => {
+                    onAction({ indices: fieldSelected });
+                    setFieldSelected([]);
+                  }}
+                  className="px-3 py-1 rounded-lg bg-emerald-500 disabled:opacity-40 hover:bg-emerald-400 text-obsidian font-extrabold text-xs flex items-center gap-1"
+                >
+                  <Check className="w-3.5 h-3.5" /> {t('confirm', lang)}
+                </button>
+                {prompt.cancelable && (
+                  <button
+                    onClick={() => {
+                      onAction({ cancel: true });
+                      setFieldSelected([]);
+                    }}
+                    className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs"
+                  >
+                    {t('cancel', lang)}
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (state.bot_note_de || state.bot_note_en) ? (
+            <div className="shrink-0 px-2.5 py-1 rounded-lg bg-rose-950/70 border border-rose-500/40 text-[11px] text-rose-100 flex items-center gap-2 shadow">
+              <Bot className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+              <span className="truncate">{lang === 'de' ? state.bot_note_de : state.bot_note_en}</span>
+            </div>
+          ) : null}
+
+          {/* Opponent Header + Hand */}
+          <div className="shrink-0 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="px-2 py-0.5 rounded-md bg-rose-950/80 border border-rose-500/50 font-mono font-black text-xs sm:text-sm text-rose-300">
+                BOT LP: {p1.lp}
+              </span>
+              <span className="text-[10px] text-slate-400">
+                Deck {p1.deck_count} • Extra {p1.extra_count} • Hand {p1.hand.length}
+              </span>
+            </div>
+            <div className="flex items-center gap-1">
+              {p1.hand.map((c, idx) => (
+                <div
+                  key={idx}
+                  onClick={() => !c.hidden && c.code && setInspectCard({ code: c.code, live: c })}
+                  className="w-5 h-7 rounded bg-gradient-to-br from-rose-950 to-slate-900 border border-rose-700/60 overflow-hidden"
+                >
+                  {!c.hidden && c.code > 0 && (
+                    <img src={cardArtUrl(c.code, 'small')} alt="" className="w-full h-full object-cover" />
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* 5-Row Master Rule 5 Board Grid — scales dynamically to fit 100% viewport height! */}
+          <div className="flex-1 min-h-0 grid grid-rows-5 gap-1 max-w-2xl w-full mx-auto">
+            {/* Row 1: Opponent Spell/Trap + Piles */}
+            <div className="grid grid-cols-7 gap-1 min-h-0 h-full items-center">
+              <PileBox
+                label="EXTRA"
+                count={p1.extra_count}
+                accent="border-purple-700/60 text-purple-300"
+                onClick={() => setPileModal({ title: 'Bot Extra', cards: p1.extra })}
+              />
+              {[4, 3, 2, 1, 0].map((seq) => (
+                <div key={`p1-st-${seq}`} className="h-full min-h-0 flex items-center justify-center">
+                  {renderSlot(p1.szone[seq], 'S/T', true, false)}
+                </div>
+              ))}
+              <PileBox label="DECK" count={p1.deck_count} accent="border-slate-700 text-slate-300" />
+            </div>
+
+            {/* Row 2: Opponent Monsters + GY / Field */}
+            <div className="grid grid-cols-7 gap-1 min-h-0 h-full items-center">
+              <PileBox
+                label="GY"
+                count={p1.grave.length}
+                accent="border-amber-700/60 text-amber-300"
+                onClick={() => setPileModal({ title: `Bot ${t('graveyard', lang)}`, cards: p1.grave })}
+              />
+              {[4, 3, 2, 1, 0].map((seq) => (
+                <div key={`p1-mz-${seq}`} className="h-full min-h-0 flex items-center justify-center">
+                  {renderSlot(p1.mzone[seq], 'MZ', true, true)}
+                </div>
+              ))}
+              <div className="h-full min-h-0 flex items-center justify-center">
+                {renderSlot(p1.szone[5], 'FIELD', true, false)}
+              </div>
+            </div>
+
+            {/* Row 3: Extra Monster Zones + Chain Indicator */}
+            <div className="grid grid-cols-7 gap-1 min-h-0 h-full items-center">
+              <PileBox
+                label="RMV"
+                count={p1.banished.length}
+                accent="border-cyan-800/60 text-cyan-400"
+                onClick={() => setPileModal({ title: `Bot ${t('banished', lang)}`, cards: p1.banished })}
+              />
+              <div />
+              <div className="h-full min-h-0 flex items-center justify-center">
+                {renderSlot(p0.mzone[5] || p1.mzone[6], 'EMZ L', !p0.mzone[5] && !!p1.mzone[6], true)}
+              </div>
+              <div className="flex flex-col items-center justify-center text-center">
+                {state.chain && state.chain.length > 0 ? (
+                  <div className="px-2 py-0.5 rounded-lg bg-cyan-500/20 border border-cyanfx text-[10px] font-black text-cyan-200 animate-pulse">
+                    CHAIN ×{state.chain.length}
+                  </div>
+                ) : (
+                  <span className="text-[10px] font-bold text-slate-600">{state.phase_name}</span>
+                )}
+              </div>
+              <div className="h-full min-h-0 flex items-center justify-center">
+                {renderSlot(p0.mzone[6] || p1.mzone[5], 'EMZ R', !p0.mzone[6] && !!p1.mzone[5], true)}
+              </div>
+              <div />
+              <PileBox
+                label="RMV"
+                count={p0.banished.length}
+                accent="border-cyan-800/60 text-cyan-400"
+                onClick={() => setPileModal({ title: t('banished', lang), cards: p0.banished })}
+              />
+            </div>
+
+            {/* Row 4: Player Monsters + Field / GY */}
+            <div className="grid grid-cols-7 gap-1 min-h-0 h-full items-center">
+              <div className="h-full min-h-0 flex items-center justify-center">
+                {renderSlot(p0.szone[5], 'FIELD', false, false)}
+              </div>
+              {[0, 1, 2, 3, 4].map((seq) => (
+                <div key={`p0-mz-${seq}`} className="h-full min-h-0 flex items-center justify-center">
+                  {renderSlot(p0.mzone[seq], `MZ${seq + 1}`, false, true)}
+                </div>
+              ))}
+              <PileBox
+                label="GY"
+                count={p0.grave.length}
+                glow={gyActions.length > 0 && beginnerHelp}
+                accent="border-amber-600/70 text-amber-300"
+                onClick={() => {
+                  if (gyActions.length > 0) {
+                    setActionMenu({
+                      title: t('graveyard', lang),
+                      code: gyActions[0].card.code,
+                      actions: gyActions.map((a) => ({
+                        cmd: a.cmd,
+                        index: a.card.index,
+                        label: `${lang === 'de' ? a.card.name_de : a.card.name_en} (${a.label})`,
+                        accent: 'bg-emerald-400 text-obsidian',
+                      })),
+                    });
+                  } else {
+                    setPileModal({ title: t('graveyard', lang), cards: p0.grave });
+                  }
+                }}
+              />
+            </div>
+
+            {/* Row 5: Player Spell/Trap + Extra / Deck */}
+            <div className="grid grid-cols-7 gap-1 min-h-0 h-full items-center">
+              <PileBox
+                label="EXTRA"
+                count={p0.extra_count}
+                glow={extraDeckActions.length > 0 && beginnerHelp}
+                accent="border-purple-500/70 text-purple-300"
+                onClick={() => {
+                  if (extraDeckActions.length > 0) {
+                    setActionMenu({
+                      title: t('extraDeck', lang),
+                      code: extraDeckActions[0].card.code,
+                      actions: extraDeckActions.map((a) => ({
+                        cmd: a.cmd,
+                        index: a.card.index,
+                        label: `${lang === 'de' ? a.card.name_de : a.card.name_en} (${a.label})`,
+                        accent: 'bg-cyan-400 text-obsidian',
+                      })),
+                    });
+                  } else {
+                    setPileModal({ title: t('extraDeck', lang), cards: p0.extra });
+                  }
+                }}
+              />
+              {[0, 1, 2, 3, 4].map((seq) => (
+                <div key={`p0-st-${seq}`} className="h-full min-h-0 flex items-center justify-center">
+                  {renderSlot(p0.szone[seq], seq === 0 || seq === 4 ? 'P/ST' : 'S/T', false, false)}
+                </div>
+              ))}
+              <PileBox label="DECK" count={p0.deck_count} accent="border-slate-600 text-slate-300" />
+            </div>
+          </div>
+
+          {/* Chain Stack Visual Overlay */}
+          {state.chain && state.chain.length > 0 && (
+            <div className="shrink-0 flex flex-wrap justify-center gap-1">
+              {state.chain.map((cl) => (
+                <div
+                  key={cl.link_no}
+                  onClick={() => setInspectCard({ code: cl.code })}
+                  className={`cursor-pointer flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] ${
+                    cl.resolving
+                      ? 'bg-amber-500/25 border-gold text-gold'
+                      : cl.negated
+                        ? 'bg-rose-950/60 border-rose-500 text-rose-300 line-through'
+                        : 'bg-cyan-950/70 border-cyanfx text-cyan-200'
+                  }`}
+                >
+                  <span className="font-black">CL{cl.link_no}</span>
+                  <span className="truncate max-w-[120px]">{lang === 'de' ? cl.name_de : cl.name_en}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Player Bar + Phase Action Buttons + Hand */}
+          <div className="shrink-0 pt-1 border-t border-borderline/70 space-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 rounded-md bg-cyan-950/80 border border-cyan-500/50 font-mono font-black text-xs sm:text-sm text-cyan-300">
+                  LP: {p0.lp}
+                </span>
+                {extraDeckActions.length > 0 && (
+                  <button
+                    onClick={() =>
+                      setActionMenu({
+                        title: t('extraDeck', lang),
+                        code: extraDeckActions[0].card.code,
+                        actions: extraDeckActions.map((a) => ({
+                          cmd: a.cmd,
+                          index: a.card.index,
+                          label: `${lang === 'de' ? a.card.name_de : a.card.name_en} (${a.label})`,
+                          accent: 'bg-cyan-400 text-obsidian',
+                        })),
+                      })
+                    }
+                    className="px-2 py-0.5 rounded-md bg-purple-500/25 border border-purple-400 text-purple-200 text-[11px] font-bold playable-glow flex items-center gap-1"
+                  >
+                    <Layers className="w-3 h-3" /> Extra Deck ({extraDeckActions.length})
+                  </button>
+                )}
+              </div>
+
+              {/* Phase Transitions */}
+              <div className="flex items-center gap-1.5">
+                {isMyIdle && prompt.can_to_bp && (
+                  <button
+                    onClick={() => onAction({ cmd: 'to_bp' })}
+                    className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs flex items-center gap-1 shadow"
+                  >
+                    <Swords className="w-3.5 h-3.5" /> {t('toBP', lang)}
+                  </button>
+                )}
+                {isMyBattle && prompt.can_to_m2 && (
+                  <button
+                    onClick={() => onAction({ cmd: 'to_m2' })}
+                    className="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs"
+                  >
+                    {t('toM2', lang)}
+                  </button>
+                )}
+                {(isMyIdle && prompt.can_to_ep) || (isMyBattle && prompt.can_to_ep) ? (
+                  <button
+                    onClick={() => onAction({ cmd: 'to_ep' })}
+                    className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-obsidian font-extrabold text-xs shadow"
+                  >
+                    {t('toEP', lang)}
+                  </button>
+                ) : null}
+              </div>
+            </div>
+
+            {/* Player Hand Fan */}
+            <div className="flex items-end justify-center gap-1.5 overflow-x-auto h-[74px] sm:h-[82px] pb-0.5">
+              {p0.hand.map((c) => {
+                const key = `${c.controller}:${c.location}:${c.sequence}`;
+                const playable = !fieldTargetMode && (actionsByKey.get(key)?.length || 0) > 0;
+                return (
+                  <button
+                    key={`${c.sequence}-${c.code}`}
+                    onMouseEnter={() => setInspectCard({ code: c.code, live: c })}
+                    onClick={() => handleCardClick(c)}
+                    className={`relative shrink-0 h-[66px] sm:h-[74px] aspect-[59/86] rounded-md overflow-hidden border-2 transition-transform hover:-translate-y-1.5 ${
+                      playable && beginnerHelp
+                        ? 'border-cyanfx playable-glow -translate-y-0.5'
+                        : playable
+                          ? 'border-amber-400'
+                          : 'border-slate-700'
+                    }`}
+                  >
+                    <img src={cardArtUrl(c.code, 'small')} alt="" className="w-full h-full object-cover" />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Interactive Engine Prompt Modal scoped over the center board so Card Inspector & Duel Log stay crisp & readable! */}
+          {prompt && (
+            <PromptModal
+              prompt={prompt}
+              state={state}
+              lang={lang}
+              onInspect={(code) => setInspectCard({ code })}
+              onSubmit={onAction}
+            />
+          )}
+        </main>
+
+        {/* Right: Duel Log + KI-Coach */}
+        <aside className="hidden lg:flex lg:col-span-3 flex-col bg-panel/70 border-l border-borderline overflow-hidden">
+          <div className="px-3 py-2 border-b border-borderline flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">{t('duelLog', lang)}</span>
+            <button
+              onClick={triggerCoach}
+              disabled={coachLoading}
+              className="px-2 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-[11px] font-bold text-cyan-300 flex items-center gap-1"
+            >
+              <Sparkles className="w-3 h-3" />
+              {coachLoading ? '...' : t('askCoach', lang)}
+            </button>
+          </div>
+
+          {coachText && (
+            <div className="m-2.5 p-2.5 rounded-xl bg-cyan-950/60 border border-cyan-500/40 text-xs text-slate-200 space-y-1">
+              <div className="flex justify-between items-center font-bold text-cyan-300">
+                <span>KI-Coach</span>
+                <button onClick={() => setCoachText('')} className="text-slate-400 hover:text-white">✕</button>
+              </div>
+              <p className="whitespace-pre-wrap leading-relaxed">{coachText}</p>
+            </div>
+          )}
+
+          <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5 text-xs">
+            {(state.recent_logs || []).slice().reverse().map((l) => (
+              <div
+                key={l.id}
+                onClick={() => l.card_code && setInspectCard({ code: l.card_code })}
+                className={`px-2.5 py-1.5 rounded-lg border ${
+                  l.kind === 'turn'
+                    ? 'bg-amber-950/35 border-amber-700/50 text-gold font-bold'
+                    : l.kind === 'damage'
+                      ? 'bg-rose-950/35 border-rose-800/50 text-rose-200'
+                      : l.kind === 'chain'
+                        ? 'bg-cyan-950/35 border-cyan-800/50 text-cyan-200'
+                        : 'bg-abyss/70 border-borderline/60 text-slate-300'
+                } ${l.card_code ? 'cursor-pointer hover:border-cyanfx' : ''}`}
+              >
+                <span className="text-[10px] font-mono text-slate-500 mr-1.5">
+                  T{l.turn} {l.phase}
+                </span>
+                {lang === 'de' ? l.text_de : l.text_en}
+              </div>
+            ))}
+          </div>
+        </aside>
+      </div>
+
+      {/* Card Action Menu Popup */}
+      {actionMenu && (
+        <div
+          className="fixed inset-0 z-30 bg-black/50 flex items-center justify-center p-4"
+          onClick={() => setActionMenu(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl bg-panel border border-gold/50 p-4 space-y-3 shadow-2xl"
+          >
+            <div className="flex items-center gap-3">
+              {actionMenu.code > 0 && (
+                <img src={cardArtUrl(actionMenu.code, 'small')} alt="" className="w-12 h-16 rounded object-cover" />
+              )}
+              <div className="flex-1 min-w-0">
+                <div className="font-bold text-white text-sm truncate">{actionMenu.title}</div>
+                <div className="text-xs text-slate-400">
+                  {lang === 'de' ? 'Wähle eine Aktion:' : 'Choose an action:'}
+                </div>
+              </div>
+              <button onClick={() => setActionMenu(null)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="space-y-2">
+              {actionMenu.actions.map((a, idx) => (
+                <button
+                  key={idx}
+                  onClick={() => {
+                    setActionMenu(null);
+                    onAction({ cmd: a.cmd, index: a.index });
+                  }}
+                  className={`w-full py-2.5 px-3 rounded-xl font-bold text-xs transition hover:brightness-110 ${a.accent}`}
+                >
+                  {a.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Graveyard / Banished / Extra Pile Viewer */}
+      {pileModal && (
+        <div
+          className="fixed inset-0 z-30 bg-black/60 flex items-center justify-center p-4"
+          onClick={() => setPileModal(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl max-h-[75vh] flex flex-col rounded-2xl bg-panel border border-borderline overflow-hidden"
+          >
+            <div className="px-4 py-3 bg-abyss border-b border-borderline flex items-center justify-between">
+              <span className="font-bold text-sm text-white">
+                {pileModal.title} ({pileModal.cards.length})
+              </span>
+              <button onClick={() => setPileModal(null)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 overflow-y-auto grid grid-cols-3 sm:grid-cols-5 gap-2.5">
+              {pileModal.cards.map((c, idx) => (
+                <button
+                  key={idx}
+                  onClick={() => {
+                    if (c.code) setInspectCard({ code: c.code, live: c });
+                    setPileModal(null);
+                  }}
+                  className="text-left rounded-lg bg-abyss border border-borderline p-1"
+                >
+                  <img src={cardArtUrl(c.code, 'small')} alt="" className="w-full aspect-[59/86] object-cover rounded" />
+                  <div className="text-[10px] truncate mt-1 text-slate-200">
+                    {lang === 'de' ? c.name_de : c.name_en}
+                  </div>
+                </button>
+              ))}
+              {pileModal.cards.length === 0 && (
+                <div className="col-span-full text-center text-slate-400 text-xs py-8">Leer / Empty</div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Inspector Drawer */}
+      {mobilePanel === 'inspector' && (
+        <div className="lg:hidden fixed inset-0 z-30 bg-black/60 flex justify-end" onClick={() => setMobilePanel('none')}>
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-[88vw] max-w-sm h-full bg-panel border-l border-borderline flex flex-col"
+          >
+            <div className="px-3 py-2.5 bg-abyss border-b border-borderline flex justify-between items-center">
+              <span className="font-bold text-xs text-slate-200">{t('cardInspector', lang)}</span>
+              <button onClick={() => setMobilePanel('none')}><X className="w-4 h-4" /></button>
+            </div>
+            <div className="flex-1 overflow-hidden">
+              <CardInspector
+                cardId={inspectCard?.code || null}
+                liveCard={inspectCard?.live}
+                lang={lang}
+                beginnerHelp={beginnerHelp}
+                onOpenRules={onOpenRules}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Victory / Defeat Overlay */}
+      {state.winner !== undefined && state.winner !== null && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-panel border border-gold/60 p-6 text-center space-y-4 shadow-2xl">
+            <div className="w-16 h-16 mx-auto rounded-2xl bg-gold/15 border border-gold/50 flex items-center justify-center text-gold">
+              <Trophy className="w-9 h-9" />
+            </div>
+            <h2 className="text-2xl font-black text-white">
+              {state.winner === 0
+                ? lang === 'de' ? 'SIEG!' : 'VICTORY!'
+                : state.winner === 1
+                  ? lang === 'de' ? 'NIEDERLAGE' : 'DEFEAT'
+                  : lang === 'de' ? 'UNENTSCHIEDEN' : 'DRAW'}
+            </h2>
+            <p className="text-sm text-slate-300">
+              {lang === 'de' ? state.win_reason_de : state.win_reason_en}
+            </p>
+            <div className="flex gap-3 justify-center pt-2">
+              <button
+                onClick={onRematch}
+                className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-obsidian font-extrabold text-sm"
+              >
+                {t('rematch', lang)}
+              </button>
+              <button
+                onClick={onBackLobby}
+                className="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-borderline text-slate-200 font-semibold text-sm"
+              >
+                {t('backLobby', lang)}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const PileBox: React.FC<{
+  label: string;
+  count: number;
+  accent: string;
+  glow?: boolean;
+  onClick?: () => void;
+}> = ({ label, count, accent, glow, onClick }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    disabled={!onClick}
+    className={`h-full max-h-full aspect-[59/86] max-w-full mx-auto rounded-md border bg-abyss/80 flex flex-col items-center justify-center gap-0.5 transition ${accent} ${
+      glow ? 'playable-glow' : ''
+    } ${onClick ? 'hover:bg-slate-800 cursor-pointer' : 'cursor-default opacity-80'}`}
+  >
+    <span className="text-[8px] font-bold tracking-wider">{label}</span>
+    <span className="text-xs sm:text-sm font-mono font-black leading-none">{count}</span>
+  </button>
+);

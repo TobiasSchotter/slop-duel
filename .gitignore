@@ -1,0 +1,14 @@
+build/
+bin/
+data/
+third_party/ocgcore/
+web/node_modules/
+web/dist/
+.env
+.env.*
+!.env.example
+!secrets.enc.env
+*.db
+*.db-wal
+*.db-shm
+.DS_Store

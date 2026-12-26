@@ -1,0 +1,166 @@
+package duel_test
+
+import (
+	"testing"
+
+	"github.com/TobiasSchotter/slop-duel/internal/ai"
+	"github.com/TobiasSchotter/slop-duel/internal/catalog"
+	"github.com/TobiasSchotter/slop-duel/internal/decks"
+	"github.com/TobiasSchotter/slop-duel/internal/duel"
+)
+
+func getDeck(t *testing.T, id string) decks.Deck {
+	t.Helper()
+	for _, d := range decks.CuratedDecks() {
+		if d.ID == id {
+			return d
+		}
+	}
+	t.Fatalf("deck %s not found", id)
+	return decks.Deck{}
+}
+
+func TestBotVsBotMultiDeckSimulation(t *testing.T) {
+	cat, err := catalog.Open("../../data/cards_i18n.db", t.TempDir())
+	if err != nil {
+		t.Fatalf("open catalog: %v", err)
+	}
+	defer cat.Close()
+
+	matchups := [][2]string{
+		{"starter-classic", "starter-synchro"},
+		{"starter-xyz", "starter-link"},
+		{"iconic-blue-eyes", "iconic-dark-magician"},
+		{"meta-toon-ycs2026", "meta-blue-eyes-2026"},
+		{"meta-branded-dracotail", "meta-maliss-ignister"},
+		{"meta-ryzeal-fiendsmith", "meta-swordsoul"},
+	}
+
+	for idx, pair := range matchups {
+		d0 := getDeck(t, pair[0])
+		d1 := getDeck(t, pair[1])
+		seed := uint64(424242 + idx*997)
+		bot := ai.New(cat, "advanced", seed)
+
+		sess, err := duel.NewSession(cat, bot, duel.Config{
+			PlayerDeckMain:  d0.Main,
+			PlayerDeckExtra: d0.Extra,
+			BotDeckMain:     d1.Main,
+			BotDeckExtra:    d1.Extra,
+			Format:          "mr5",
+			Difficulty:      "advanced",
+			Speed:           "fast",
+			Seed:            seed,
+			ScriptsDir:      "../../data/scripts",
+			BotControlsBoth: true,
+		})
+		if err != nil {
+			t.Fatalf("%v: new session: %v", pair, err)
+		}
+
+		st := sess.PumpToNextStop()
+		steps := 0
+		for st.Winner == nil && steps < 180 {
+			if !sess.NeedsBotStep() {
+				break
+			}
+			var acted bool
+			st, acted = sess.StepBot()
+			if !acted {
+				break
+			}
+			steps++
+		}
+
+		t.Logf("Matchup %s vs %s: steps=%d turn=%d LP=[%d, %d] winner=%v logs=%d",
+			pair[0], pair[1], steps, st.Turn, st.Players[0].LP, st.Players[1].LP, st.Winner, len(st.RecentLogs))
+
+		if st.Turn < 2 {
+			t.Errorf("matchup %v barely progressed (turn=%d, steps=%d)", pair, st.Turn, steps)
+		}
+		sess.Close()
+	}
+}
+
+func TestHumanActionsAndPracticeUndo(t *testing.T) {
+	cat, err := catalog.Open("../../data/cards_i18n.db", t.TempDir())
+	if err != nil {
+		t.Fatalf("open catalog: %v", err)
+	}
+	defer cat.Close()
+
+	d0 := getDeck(t, "starter-classic")
+	d1 := getDeck(t, "starter-synchro")
+	bot := ai.New(cat, "beginner", 123456)
+
+	sess, err := duel.NewSession(cat, bot, duel.Config{
+		PlayerDeckMain:  d0.Main,
+		PlayerDeckExtra: d0.Extra,
+		BotDeckMain:     d1.Main,
+		BotDeckExtra:    d1.Extra,
+		Format:          "mr5",
+		Difficulty:      "beginner",
+		Speed:           "fast",
+		Seed:            123456,
+		ScriptsDir:      "../../data/scripts",
+	})
+	if err != nil {
+		t.Fatalf("new session: %v", err)
+	}
+	defer sess.Close()
+
+	initial := sess.PumpToNextStop()
+	if initial.Prompt == nil || initial.Prompt.Player != 0 || initial.Prompt.Kind != "idle" {
+		t.Fatalf("expected player 0 idle prompt on turn 1, got %+v", initial.Prompt)
+	}
+	initHandLen := len(initial.Players[0].Hand)
+	if initHandLen != 5 {
+		t.Fatalf("expected 5 cards in opening hand, got %d", initHandLen)
+	}
+
+	// Verify opening hand is actually shuffled (starter-classic has Monsters at front, Traps at back;
+	// an unshuffled deck would draw 5 Traps/Spells from the end!)
+	hasMonster := false
+	for _, c := range initial.Players[0].Hand {
+		if c.Type&1 != 0 {
+			hasMonster = true
+			break
+		}
+	}
+	if !hasMonster {
+		t.Fatalf("expected shuffled opening hand to include at least 1 monster, got %+v", initial.Players[0].Hand)
+	}
+
+	// End Turn 1 as Player 0
+	afterEnd, err := sess.SubmitHumanAction(duel.ActionRequest{Cmd: "to_ep"})
+	if err != nil {
+		t.Fatalf("submit to_ep: %v", err)
+	}
+	if !afterEnd.CanUndo {
+		t.Fatalf("expected CanUndo=true after human action")
+	}
+
+	// Let bot take Turn 2 until Player 0 gets Turn 3 prompt (or chain prompt)
+	guard := 0
+	for sess.NeedsBotStep() && guard < 40 {
+		afterEnd, _ = sess.StepBot()
+		guard++
+	}
+	if afterEnd.Turn < 2 {
+		t.Fatalf("expected bot to advance to turn >= 2, got turn %d", afterEnd.Turn)
+	}
+
+	// Now Undo! Should restore us right back to Turn 1 Player 0 idle prompt with exact 5-card hand
+	undone, err := sess.Undo()
+	if err != nil {
+		t.Fatalf("undo failed: %v", err)
+	}
+	if undone.Turn != 1 || undone.Prompt == nil || undone.Prompt.Kind != "idle" || len(undone.Players[0].Hand) != 5 {
+		t.Fatalf("undo did not restore Turn 1 state: turn=%d hand=%d prompt=%+v",
+			undone.Turn, len(undone.Players[0].Hand), undone.Prompt)
+	}
+	if undone.Players[0].Hand[0].Code != initial.Players[0].Hand[0].Code {
+		t.Fatalf("deterministic seed replay mismatch: got %d want %d",
+			undone.Players[0].Hand[0].Code, initial.Players[0].Hand[0].Code)
+	}
+}

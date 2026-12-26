@@ -1,0 +1,16 @@
+services:
+  slop-duel:
+    build: .
+    container_name: slop-duel
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8002:8000"
+    environment:
+      - PORT=8000
+      - SITE_PASSCODE=${SITE_PASSCODE:-}
+      - LLM_BASE_URL=${LLM_BASE_URL:-https://inference.hetzner.com/v1}
+      - LLM_API_KEY=${LLM_API_KEY:-}
+      - LLM_MODEL=${LLM_MODEL:-zai-org/GLM-5.3-Flash}
+    volumes:
+      - ./data:/app/data
+    mem_limit: 512m

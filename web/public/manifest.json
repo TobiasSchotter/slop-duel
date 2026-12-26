@@ -1,0 +1,18 @@
+{
+  "name": "SLOP-DUEL — Yu-Gi-Oh! Simulator",
+  "short_name": "SLOP-DUEL",
+  "description": "Yu-Gi-Oh! Master Rule 5 Simulator, Deck Builder & Regelbuch (DE/EN)",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#080d1a",
+  "theme_color": "#080d1a",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

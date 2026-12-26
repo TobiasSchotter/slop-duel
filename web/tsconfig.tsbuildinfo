@@ -1,0 +1,1 @@
+{"root":["./src/App.tsx","./src/api.ts","./src/i18n.ts","./src/main.tsx","./src/psct.ts","./src/types.ts","./src/components/CardInspector.tsx","./src/components/DeckBuilder.tsx","./src/components/DuelArena.tsx","./src/components/Lobby.tsx","./src/components/PromptModal.tsx","./src/components/Regelbuch.tsx"],"version":"5.9.3"}

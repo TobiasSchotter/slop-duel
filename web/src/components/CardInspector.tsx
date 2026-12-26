@@ -1,0 +1,191 @@
+import React, { useEffect, useState } from 'react';
+import { BookOpen, Sparkles } from 'lucide-react';
+import { fetchCard } from '../api';
+import { t } from '../i18n';
+import { GlossaryTerm, tokenizePSCT } from '../psct';
+import { attrLabel, cardArtUrl, CardMeta, cardTypeLabel, CardView, Lang, TYPE } from '../types';
+
+interface Props {
+  cardId: number | null;
+  liveCard?: CardView | null;
+  lang: Lang;
+  beginnerHelp: boolean;
+  onOpenRules?: () => void;
+}
+
+export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginnerHelp, onOpenRules }) => {
+  const [meta, setMeta] = useState<CardMeta | null>(null);
+  const [activeTerm, setActiveTerm] = useState<GlossaryTerm | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    setActiveTerm(null);
+    if (!cardId) {
+      setMeta(null);
+      return;
+    }
+    fetchCard(cardId).then((c) => {
+      if (alive) setMeta(c);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [cardId]);
+
+  if (!cardId || !meta) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full text-center p-4 text-slate-400 text-sm gap-3">
+        <div className="w-12 h-12 rounded-xl bg-panel border border-borderline flex items-center justify-center text-gold/80">
+          <Sparkles className="w-6 h-6" />
+        </div>
+        <p>{t('tapCardHint', lang)}</p>
+        {onOpenRules && (
+          <button
+            onClick={onOpenRules}
+            className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-panel hover:bg-slate-800 border border-borderline text-xs text-slate-200 transition"
+          >
+            <BookOpen className="w-3.5 h-3.5 text-gold" />
+            {t('navRules', lang)}
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  const name = lang === 'de' ? meta.name_de || meta.name_en : meta.name_en || meta.name_de;
+  const subName = lang === 'de' && meta.name_en && meta.name_en !== meta.name_de ? meta.name_en : '';
+  const desc = lang === 'de' ? meta.desc_de || meta.desc_en : meta.desc_en || meta.desc_de;
+  const isMonster = (meta.type & TYPE.MONSTER) !== 0;
+  const isLink = (meta.type & TYPE.LINK) !== 0;
+  const isXyz = (meta.type & TYPE.XYZ) !== 0;
+  const isPendulum = (meta.type & TYPE.PENDULUM) !== 0;
+
+  const atk = liveCard && liveCard.code === meta.id && liveCard.attack !== undefined ? liveCard.attack : meta.atk;
+  const def = liveCard && liveCard.code === meta.id && liveCard.defense !== undefined ? liveCard.defense : meta.def;
+  const segments = beginnerHelp ? tokenizePSCT(desc, lang) : [{ text: desc }];
+
+  return (
+    <div className="flex flex-col h-full overflow-y-auto p-3 gap-3 text-sm">
+      <div className="flex gap-3 items-start">
+        <img
+          src={cardArtUrl(meta.id, 'small')}
+          alt={name}
+          className="w-24 sm:w-28 rounded-lg border border-borderline shadow-lg shrink-0 bg-slate-900 object-cover"
+          loading="lazy"
+        />
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="font-bold text-base text-gold leading-tight break-words">{name}</div>
+          {subName && <div className="text-[11px] text-slate-400 truncate">{subName}</div>}
+          <div className="inline-block text-[11px] px-2 py-0.5 rounded bg-slate-800/90 border border-borderline text-cyanfx">
+            {cardTypeLabel(meta.type, lang)}
+          </div>
+          {isMonster && (
+            <div className="flex flex-wrap gap-1.5 text-xs pt-1">
+              {meta.attribute > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200 font-medium">
+                  {attrLabel(meta.attribute, lang)}
+                </span>
+              )}
+              {isLink ? (
+                <span className="px-1.5 py-0.5 rounded bg-blue-950/90 text-blue-300 border border-blue-700/50 font-semibold">
+                  LINK-{meta.level}
+                </span>
+              ) : isXyz ? (
+                <span className="px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 border border-amber-600/40 font-semibold">
+                  {lang === 'de' ? 'Rang' : 'Rank'} {meta.level}
+                </span>
+              ) : (
+                <span className="px-1.5 py-0.5 rounded bg-amber-950/60 text-amber-300 border border-amber-700/40 font-semibold">
+                  ★ {meta.level}
+                </span>
+              )}
+              {isPendulum && (
+                <span className="px-1.5 py-0.5 rounded bg-emerald-950/70 text-emerald-300 border border-emerald-700/40 font-semibold">
+                  Pendel {meta.lscale}/{meta.rscale}
+                </span>
+              )}
+            </div>
+          )}
+          {isMonster && (
+            <div className="flex gap-3 text-xs font-mono pt-1">
+              <span className="text-rose-300 font-bold">
+                ATK {atk < 0 ? '?' : atk}
+                {liveCard && liveCard.base_attack !== undefined && liveCard.attack !== liveCard.base_attack && (
+                  <span className="text-[10px] text-slate-400 ml-1">({liveCard.base_attack})</span>
+                )}
+              </span>
+              {!isLink && (
+                <span className="text-sky-300 font-bold">DEF {def < 0 ? '?' : def}</span>
+              )}
+            </div>
+          )}
+          {meta.archetype && (
+            <div className="text-[11px] text-slate-400">
+              {lang === 'de' ? 'Thema' : 'Archetype'}: <span className="text-slate-200">{meta.archetype}</span>
+            </div>
+          )}
+          {liveCard?.overlays && liveCard.overlays.length > 0 && (
+            <div className="text-[11px] text-amber-300">
+              Xyz-Material: {liveCard.overlays.length}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Effect Text with interactive PSCT keyword chips */}
+      <div className="rounded-xl bg-abyss/90 border border-borderline p-3 leading-relaxed text-[13px] text-slate-200 whitespace-pre-wrap">
+        {segments.map((seg, i) =>
+          seg.term ? (
+            <button
+              key={i}
+              type="button"
+              onMouseEnter={() => setActiveTerm(seg.term!)}
+              onClick={() => setActiveTerm(activeTerm?.key === seg.term!.key ? null : seg.term!)}
+              className="inline px-1 mx-0.5 rounded bg-cyan-950/80 hover:bg-cyan-900/90 text-cyan-300 border-b border-dashed border-cyan-400 font-medium transition cursor-help text-left"
+              title={lang === 'de' ? seg.term.titleDE : seg.term.titleEN}
+            >
+              {seg.text}
+            </button>
+          ) : (
+            <React.Fragment key={i}>{seg.text}</React.Fragment>
+          ),
+        )}
+      </div>
+
+      {/* Active PSCT Tooltip Box */}
+      {beginnerHelp && activeTerm && (
+        <div className="rounded-xl bg-cyan-950/60 border border-cyan-500/50 p-3 text-xs space-y-1 shadow-lg">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-bold text-cyan-300">
+              {lang === 'de' ? activeTerm.titleDE : activeTerm.titleEN}
+            </span>
+            <button
+              type="button"
+              onClick={() => setActiveTerm(null)}
+              className="text-slate-400 hover:text-white text-xs"
+            >
+              ✕
+            </button>
+          </div>
+          <p className="text-slate-200 leading-relaxed">
+            {lang === 'de' ? activeTerm.bodyDE : activeTerm.bodyEN}
+          </p>
+        </div>
+      )}
+
+      {beginnerHelp && desc.includes(';') && (
+        <div className="rounded-lg bg-amber-950/30 border border-amber-600/30 px-2.5 py-2 text-[11px] text-amber-200/90">
+          {lang === 'de'
+            ? 'Tipp (PSCT): Alles VOR dem Semikolon „;“ passiert sofort bei Aktivierung (Kosten & Zielwahl). Alles DANACH passiert erst beim Auflösen der Kette!'
+            : 'PSCT Tip: Everything BEFORE the semicolon ";" happens at activation (costs & targets). Everything AFTER happens when the Chain resolves!'}
+        </div>
+      )}
+
+      {!meta.has_de && lang === 'de' && (
+        <div className="text-[11px] text-slate-400 italic">
+          Hinweis: Für diese OCG/Spezialkarte liegt kein offizieller deutscher Text vor (englischer Fallback).
+        </div>
+      )}
+    </div>
+  );
+};
