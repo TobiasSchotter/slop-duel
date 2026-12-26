@@ -750,7 +750,7 @@ func (s *spyBot) auditBotDecision(p *duel.Prompt, state *duel.BoardState, resp [
 							oppMonsters = append(oppMonsters, m)
 						}
 					}
-					if len(oppMonsters) == 1 {
+					if len(oppMonsters) == 1 && (p.CanToM2 || p.CanToEP) {
 						target := oppMonsters[0]
 						if (target.Position & ocgcore.PosFaceUp) != 0 {
 							if (target.Position&ocgcore.PosAttack) != 0 && target.Attack > atkVal {
@@ -793,9 +793,9 @@ func (s *spyBot) auditBotDecision(p *duel.Prompt, state *duel.BoardState, resp [
 			chosenIndices[i] = binary.LittleEndian.Uint32(resp[8+i*4 : 12+i*4])
 		}
 
-		// Check BP attack target selection suicide
+		// Check BP attack target selection suicide (skip when only 1 legal target exists, e.g. forced attack by Sangenpai Transcendent Dragion)
 		if s.pendingAtk.active && s.pendingAtk.player == p.Player && state.PhaseName == "BP" &&
-			len(p.Cards) > 0 && p.Cards[0].Controller != p.Player && p.Cards[0].Location == ocgcore.LocationMZone && len(chosenIndices) == 1 {
+			len(p.Cards) > 1 && p.Cards[0].Controller != p.Player && p.Cards[0].Location == ocgcore.LocationMZone && len(chosenIndices) == 1 {
 			idx := chosenIndices[0]
 			if int(idx) < len(p.Cards) {
 				tc := p.Cards[idx]
