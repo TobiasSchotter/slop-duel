@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"math/rand"
@@ -23,12 +24,14 @@ import (
 	"github.com/TobiasSchotter/slop-duel/internal/coach"
 	"github.com/TobiasSchotter/slop-duel/internal/decks"
 	"github.com/TobiasSchotter/slop-duel/internal/duel"
+	"github.com/TobiasSchotter/slop-duel/internal/pvp"
 )
 
 type Server struct {
 	cat        *catalog.Catalog
 	decks      *decks.Store
 	coach      *coach.Coach
+	pvp        *pvp.Manager
 	passcode   string
 	webDir     string
 	scriptsDir string
@@ -58,10 +61,14 @@ func main() {
 	}
 	defer deckStore.Close()
 
+	pvpMgr := pvp.NewManager(cat, deckStore, scriptsDir, passcode)
+	defer pvpMgr.Close()
+
 	srv := &Server{
 		cat:        cat,
 		decks:      deckStore,
 		coach:      coach.NewFromEnv(cat),
+		pvp:        pvpMgr,
 		passcode:   passcode,
 		webDir:     webDir,
 		scriptsDir: scriptsDir,
@@ -70,30 +77,6 @@ func main() {
 		},
 	}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/health", srv.handleHealth)
-	mux.HandleFunc("GET /unlock", srv.handleUnlockPage)
-	mux.HandleFunc("POST /unlock", srv.handleUnlockPost)
-
-	// API routes (protected when SITE_PASSCODE is set)
-	mux.HandleFunc("GET /api/cards/search", srv.auth(srv.handleCardSearch))
-	mux.HandleFunc("POST /api/cards/batch", srv.auth(srv.handleCardBatch))
-	mux.HandleFunc("POST /api/cards/declarable", srv.auth(srv.handleCardDeclarable))
-	mux.HandleFunc("GET /api/cards/{id}", srv.auth(srv.handleCardGet))
-	mux.HandleFunc("GET /api/cards/{id}/art", srv.auth(srv.handleCardArt))
-	mux.HandleFunc("GET /api/archetypes", srv.auth(srv.handleArchetypes))
-	mux.HandleFunc("GET /api/decks", srv.auth(srv.handleDeckList))
-	mux.HandleFunc("POST /api/decks", srv.auth(srv.handleDeckSave))
-	mux.HandleFunc("DELETE /api/decks/{id}", srv.auth(srv.handleDeckDelete))
-	mux.HandleFunc("POST /api/decks/import-ydk", srv.auth(srv.handleDeckImportYDK))
-	mux.HandleFunc("GET /api/decks/{id}/ydk", srv.auth(srv.handleDeckExportYDK))
-	mux.HandleFunc("POST /api/coach/explain", srv.auth(srv.handleCoachExplain))
-	mux.HandleFunc("POST /api/coach/card-tldr", srv.auth(srv.handleCoachCardTLDR))
-	mux.HandleFunc("GET /api/duel/ws", srv.auth(srv.handleDuelWS))
-
-	// Static SPA frontend
-	mux.HandleFunc("/", srv.auth(srv.handleStatic))
-
 	addr := "0.0.0.0:" + port
 	if envOr("BIND_HOST", "") != "" {
 		addr = os.Getenv("BIND_HOST") + ":" + port
@@ -101,12 +84,50 @@ func main() {
 	log.Printf("slop-duel listening on http://%s (passcode=%v, coach=%v)", addr, passcode != "", srv.coach.Enabled())
 	httpSrv := &http.Server{
 		Addr:              addr,
-		Handler:           withSecurityHeaders(mux),
+		Handler:           srv.routes(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	if err := httpSrv.ListenAndServe(); err != nil {
 		log.Fatalf("server error: %v", err)
 	}
+}
+
+func (srv *Server) routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/health", srv.handleHealth)
+	mux.HandleFunc("GET /unlock", srv.handleUnlockPage)
+	mux.HandleFunc("POST /unlock", srv.handleUnlockPost)
+
+	// Read-only catalog & deck endpoints (main auth OR room-scoped PvP guest cookie)
+	mux.HandleFunc("GET /api/cards/search", srv.authOrGuest(srv.handleCardSearch))
+	mux.HandleFunc("POST /api/cards/batch", srv.authOrGuest(srv.handleCardBatch))
+	mux.HandleFunc("POST /api/cards/declarable", srv.authOrGuest(srv.handleCardDeclarable))
+	mux.HandleFunc("GET /api/cards/{id}", srv.authOrGuest(srv.handleCardGet))
+	mux.HandleFunc("GET /api/cards/{id}/art", srv.authOrGuest(srv.handleCardArt))
+	mux.HandleFunc("GET /api/archetypes", srv.authOrGuest(srv.handleArchetypes))
+	mux.HandleFunc("GET /api/decks", srv.authOrGuest(srv.handleDeckList))
+	mux.HandleFunc("GET /api/decks/{id}/ydk", srv.authOrGuest(srv.handleDeckExportYDK))
+
+	// Deck mutations & solo Bot duel (strictly main auth only — blocked for guests!)
+	mux.HandleFunc("POST /api/decks", srv.auth(srv.handleDeckSave))
+	mux.HandleFunc("DELETE /api/decks/{id}", srv.auth(srv.handleDeckDelete))
+	mux.HandleFunc("POST /api/decks/import-ydk", srv.auth(srv.handleDeckImportYDK))
+	mux.HandleFunc("GET /api/duel/ws", srv.auth(srv.handleDuelWS))
+
+	// AI Coach (main auth OR PvP guest in a room with allow_coach=true)
+	mux.HandleFunc("POST /api/coach/explain", srv.authCoach(srv.handleCoachExplain))
+	mux.HandleFunc("POST /api/coach/card-tldr", srv.authCoach(srv.handleCoachCardTLDR))
+
+	// PvP Multiplayer routes
+	mux.HandleFunc("POST /api/pvp/rooms", srv.auth(srv.handlePvPCreateRoom))
+	mux.HandleFunc("GET /api/pvp/rooms/{code}", srv.handlePvPGetRoom)
+	mux.HandleFunc("POST /api/pvp/rooms/{code}/join", srv.handlePvPJoinRoom)
+	mux.HandleFunc("GET /api/pvp/ws", srv.handlePvPWS)
+
+	// Static SPA frontend (accepts main auth, valid guest cookie, or valid ?room=CODE&invite=TOKEN)
+	mux.HandleFunc("/", srv.authStatic(srv.handleStatic))
+
+	return withSecurityHeaders(mux)
 }
 
 func envOr(k, def string) string {
@@ -143,6 +164,31 @@ func (s *Server) isAuthed(r *http.Request) bool {
 	return hmac.Equal([]byte(c.Value), []byte(s.cookieToken()))
 }
 
+func (s *Server) guestRoomCode(r *http.Request) (string, bool) {
+	if s.pvp == nil {
+		return "", false
+	}
+	c, err := r.Cookie("slop_duel_guest")
+	if err != nil || c.Value == "" {
+		return "", false
+	}
+	return s.pvp.ValidateGuestCookie(c.Value)
+}
+
+func (s *Server) setGuestCookie(w http.ResponseWriter, roomCode string) {
+	if s.pvp == nil || s.passcode == "" {
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     "slop_duel_guest",
+		Value:    s.pvp.MakeGuestCookie(roomCode, pvp.GuestCookieTTL),
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   int(pvp.GuestCookieTTL.Seconds()),
+	})
+}
+
 func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !s.isAuthed(r) {
@@ -154,6 +200,75 @@ func (s *Server) auth(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		next(w, r)
+	}
+}
+
+func (s *Server) authOrGuest(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.isAuthed(r) {
+			next(w, r)
+			return
+		}
+		if _, ok := s.guestRoomCode(r); ok {
+			next(w, r)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		http.Redirect(w, r, "/unlock", http.StatusSeeOther)
+	}
+}
+
+func (s *Server) authCoach(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.isAuthed(r) {
+			next(w, r)
+			return
+		}
+		if code, ok := s.guestRoomCode(r); ok {
+			if s.pvp != nil && s.pvp.RoomAllowsCoach(code) {
+				next(w, r)
+				return
+			}
+			http.Error(w, "coach disabled in this PvP room", http.StatusForbidden)
+			return
+		}
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	}
+}
+
+func isPublicPWAAsset(path string) bool {
+	switch path {
+	case "/manifest.json", "/sw.js", "/icon.svg", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/apple-touch-icon.png":
+		return true
+	}
+	return false
+}
+
+func (s *Server) authStatic(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if isPublicPWAAsset(r.URL.Path) {
+			next(w, r)
+			return
+		}
+		if s.isAuthed(r) {
+			next(w, r)
+			return
+		}
+		// Allow invited PvP guests visiting /?room=CODE&invite=TOKEN by issuing a 6h room-scoped cookie.
+		q := r.URL.Query()
+		if code, invite := q.Get("room"), q.Get("invite"); code != "" && invite != "" && s.pvp != nil && s.pvp.ValidateInvite(code, invite) {
+			s.setGuestCookie(w, code)
+			next(w, r)
+			return
+		}
+		if _, ok := s.guestRoomCode(r); ok {
+			next(w, r)
+			return
+		}
+		http.Redirect(w, r, "/unlock", http.StatusSeeOther)
 	}
 }
 
@@ -687,6 +802,192 @@ func (s *Server) handleDuelWS(w http.ResponseWriter, r *http.Request) {
 			}
 			stopBotLoop()
 			sendState(sess.Surrender())
+		}
+	}
+}
+
+// ---------------- PvP Multiplayer REST + WebSocket Handlers ----------------
+
+func (s *Server) handlePvPCreateRoom(w http.ResponseWriter, r *http.Request) {
+	var req pvp.CreateRoomRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	resp, err := s.pvp.CreateRoom(req)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handlePvPGetRoom(w http.ResponseWriter, r *http.Request) {
+	code := r.PathValue("code")
+	invite := r.URL.Query().Get("invite")
+	if invite == "" {
+		invite = r.Header.Get("X-Invite-Token")
+	}
+	seatToken := r.URL.Query().Get("seat_token")
+	if seatToken == "" {
+		seatToken = r.Header.Get("X-Seat-Token")
+	}
+
+	authed := s.isAuthed(r)
+	viewerSeat := -1
+	if seatToken != "" {
+		if idx, ok := s.pvp.ValidateSeatToken(code, seatToken); ok {
+			viewerSeat = idx
+			authed = true
+		}
+	}
+	if !authed && invite != "" && s.pvp.ValidateInvite(code, invite) {
+		authed = true
+		s.setGuestCookie(w, code)
+	}
+	if !authed {
+		if gc, ok := s.guestRoomCode(r); ok && strings.EqualFold(gc, code) {
+			authed = true
+		}
+	}
+	if !authed {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		return
+	}
+
+	view, err := s.pvp.GetRoomView(code, viewerSeat)
+	if err != nil {
+		if errors.Is(err, pvp.ErrRoomNotFound) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"room": view})
+}
+
+func (s *Server) handlePvPJoinRoom(w http.ResponseWriter, r *http.Request) {
+	code := r.PathValue("code")
+	var req pvp.JoinRoomRequest
+	if r.Body != nil {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil && err.Error() != "EOF" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+	}
+	if req.InviteToken == "" {
+		req.InviteToken = r.URL.Query().Get("invite")
+	}
+	if req.InviteToken == "" {
+		req.InviteToken = r.Header.Get("X-Invite-Token")
+	}
+	if req.SeatToken == "" {
+		req.SeatToken = r.URL.Query().Get("seat_token")
+	}
+	if req.SeatToken == "" {
+		req.SeatToken = r.Header.Get("X-Seat-Token")
+	}
+
+	requireInvite := true
+	if s.isAuthed(r) {
+		requireInvite = false
+	} else if gc, ok := s.guestRoomCode(r); ok && strings.EqualFold(gc, code) {
+		requireInvite = false
+	} else if req.SeatToken != "" {
+		if _, ok := s.pvp.ValidateSeatToken(code, req.SeatToken); ok {
+			requireInvite = false
+		}
+	}
+
+	resp, err := s.pvp.JoinRoom(code, req, requireInvite)
+	if err != nil {
+		switch {
+		case errors.Is(err, pvp.ErrRoomNotFound):
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+		case errors.Is(err, pvp.ErrInvalidInvite):
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": err.Error()})
+		case errors.Is(err, pvp.ErrRoomFull):
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		default:
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		}
+		return
+	}
+
+	if !s.isAuthed(r) {
+		s.setGuestCookie(w, code)
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handlePvPWS(w http.ResponseWriter, r *http.Request) {
+	code := r.URL.Query().Get("room")
+	seatToken := r.URL.Query().Get("seat_token")
+	if _, ok := s.pvp.ValidateSeatToken(code, seatToken); !ok {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	conn, err := s.upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+
+	var writeMu sync.Mutex
+	sendJSON := func(v any) error {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		return conn.WriteJSON(v)
+	}
+	sendErr := func(msg string) {
+		_ = sendJSON(map[string]any{"type": "error", "error": msg})
+	}
+
+	// WebSocket Ping/Pong keepalive every 25s
+	_ = conn.SetReadDeadline(time.Now().Add(90 * time.Second))
+	conn.SetPongHandler(func(string) error {
+		_ = conn.SetReadDeadline(time.Now().Add(90 * time.Second))
+		return nil
+	})
+	pingDone := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(25 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-pingDone:
+				return
+			case <-ticker.C:
+				writeMu.Lock()
+				_ = conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+				err := conn.WriteMessage(websocket.PingMessage, nil)
+				writeMu.Unlock()
+				if err != nil {
+					return
+				}
+			}
+		}
+	}()
+	defer close(pingDone)
+
+	seatIdx, connID, err := s.pvp.Attach(code, seatToken, sendJSON)
+	if err != nil {
+		sendErr(err.Error())
+		return
+	}
+	defer s.pvp.Detach(code, seatIdx, connID)
+
+	for {
+		var msg pvp.ClientMessage
+		if err := conn.ReadJSON(&msg); err != nil {
+			return
+		}
+		_ = conn.SetReadDeadline(time.Now().Add(90 * time.Second))
+		if err := s.pvp.HandleMessage(code, seatIdx, msg); err != nil {
+			sendErr(err.Error())
 		}
 	}
 }

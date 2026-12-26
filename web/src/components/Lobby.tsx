@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Bot, Eye, Gauge, ShieldCheck, Sparkles, Star, Swords, X } from 'lucide-react';
+import { Bot, Eye, Gauge, ShieldCheck, Sparkles, Star, Swords, Users, X } from 'lucide-react';
 import { fetchCardsBatch } from '../api';
 import { t } from '../i18n';
 import { getCardRarity, isFoilEnabled } from '../rarity';
-import { cardArtUrl, CardMeta, Deck, Lang, TYPE } from '../types';
+import { cardArtUrl, CardMeta, Deck, Lang, PvPRoomView, TYPE } from '../types';
 import { CardInspector } from './CardInspector';
+import { PvPRoomPanel } from './PvPRoomPanel';
 
 export interface DuelLaunchConfig {
   playerDeckId: string;
@@ -21,6 +22,30 @@ interface Props {
   onToggleBeginnerHelp: (v: boolean) => void;
   onStart: (cfg: DuelLaunchConfig) => void;
   totalCards: number;
+  pvpModeInitial?: boolean;
+  pvpRoom: PvPRoomView | null;
+  pvpInviteUrl: string;
+  pvpInitialCode?: string;
+  pvpInitialInvite?: string;
+  pvpBusy?: boolean;
+  pvpError?: string;
+  onPvPCreateRoom: (opts: {
+    name: string;
+    deckId: string;
+    format: 'mr5' | 'classic';
+    turnTimerSec: number;
+    allowCoach: boolean;
+  }) => void;
+  onPvPJoinRoom: (opts: { code: string; inviteToken: string; name: string; deckId: string }) => void;
+  onPvPLeaveRoom: () => void;
+  onPvPToggleReady: (ready: boolean) => void;
+  onPvPSetDeck: (deckId: string) => void;
+  onPvPSetName: (name: string) => void;
+  onPvPSetSettings: (patch: {
+    format?: 'mr5' | 'classic';
+    turn_timer_sec?: number;
+    allow_coach?: boolean;
+  }) => void;
 }
 
 const CAT_ORDER: Deck['category'][] = ['starter', 'iconic', 'meta', 'custom'];
@@ -44,7 +69,24 @@ export const Lobby: React.FC<Props> = ({
   onToggleBeginnerHelp,
   onStart,
   totalCards,
+  pvpModeInitial = false,
+  pvpRoom,
+  pvpInviteUrl,
+  pvpInitialCode = '',
+  pvpInitialInvite = '',
+  pvpBusy = false,
+  pvpError = '',
+  onPvPCreateRoom,
+  onPvPJoinRoom,
+  onPvPLeaveRoom,
+  onPvPToggleReady,
+  onPvPSetDeck,
+  onPvPSetName,
+  onPvPSetSettings,
 }) => {
+  const [lobbyMode, setLobbyMode] = useState<'bot' | 'pvp'>(
+    pvpModeInitial || Boolean(pvpRoom) ? 'pvp' : 'bot',
+  );
   const [playerDeckId, setPlayerDeckId] = useState('meta-toon-ycs2026');
   const [botDeckId, setBotDeckId] = useState('iconic-blue-eyes');
   const [difficulty, setDifficulty] = useState<DuelLaunchConfig['difficulty']>('normal');
@@ -55,6 +97,24 @@ export const Lobby: React.FC<Props> = ({
   const [favIds, setFavIds] = useState<string[]>(() => loadFavDecks());
   const [previewDeck, setPreviewDeck] = useState<Deck | null>(null);
   const foilOn = isFoilEnabled();
+
+  useEffect(() => {
+    if (pvpRoom || pvpInitialCode) {
+      setLobbyMode('pvp');
+      setPickFor('player');
+    }
+  }, [pvpRoom, pvpInitialCode]);
+
+  const handleSelectDeck = (id: string) => {
+    if (lobbyMode === 'pvp' || pickFor === 'player') {
+      setPlayerDeckId(id);
+      if (lobbyMode === 'pvp' && pvpRoom) {
+        onPvPSetDeck(id);
+      }
+    } else {
+      setBotDeckId(id);
+    }
+  };
 
   const toggleFav = (id: string) => {
     setFavIds((prev) => {
@@ -93,28 +153,27 @@ export const Lobby: React.FC<Props> = ({
 
   const renderDeckCard = (d: Deck) => {
     const isPlayer = d.id === playerDeckId;
-    const isBot = d.id === botDeckId;
+    const isBot = lobbyMode === 'bot' && d.id === botDeckId;
     const isFav = favIds.includes(d.id);
-    const active = pickFor === 'player' ? isPlayer : isBot;
+    const active = lobbyMode === 'pvp' || pickFor === 'player' ? isPlayer : isBot;
     const coverId = d.cover_card_id || d.main[0];
     const rarity = getCardRarity(coverId);
 
     return (
       <div
         key={d.id}
-        onClick={() => (pickFor === 'player' ? setPlayerDeckId(d.id) : setBotDeckId(d.id))}
+        onClick={() => handleSelectDeck(d.id)}
         role="button"
         tabIndex={0}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            if (pickFor === 'player') setPlayerDeckId(d.id);
-            else setBotDeckId(d.id);
+            handleSelectDeck(d.id);
           }
         }}
         className={`group relative cursor-pointer text-left rounded-xl p-3 border transition flex gap-3 items-start ${
           active
-            ? pickFor === 'player'
+            ? lobbyMode === 'pvp' || pickFor === 'player'
               ? 'bg-cyan-950/40 border-cyanfx shadow-glow'
               : 'bg-rose-950/40 border-rose-400'
             : 'bg-panel/80 border-borderline hover:border-slate-500'
@@ -200,13 +259,69 @@ export const Lobby: React.FC<Props> = ({
 
   return (
     <div className="max-w-7xl mx-auto p-4 sm:p-6 space-y-6 pb-12">
+      {/* Mode Switcher: Solo vs Bot | PvP vs Friends */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex rounded-xl bg-panel border border-borderline p-1 shadow">
+          <button
+            type="button"
+            onClick={() => setLobbyMode('bot')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-extrabold transition ${
+              lobbyMode === 'bot'
+                ? 'bg-amber-500 text-obsidian shadow'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Bot className="w-4 h-4" />
+            {lang === 'de' ? 'Gegen Bot (Solo)' : 'Vs. Bot (Solo)'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setLobbyMode('pvp');
+              setPickFor('player');
+            }}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-extrabold transition ${
+              lobbyMode === 'pvp'
+                ? 'bg-cyan-500 text-obsidian shadow'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Users className="w-4 h-4" />
+            {lang === 'de' ? 'Gegen Freunde (PvP)' : 'Vs. Friends (PvP)'}
+            {pvpRoom && (
+              <span className="w-2 h-2 rounded-full bg-emerald-300 animate-pulse" />
+            )}
+          </button>
+        </div>
+        <div className="inline-flex items-center gap-2 text-xs font-semibold px-2.5 py-1 rounded-full bg-gold/15 text-gold border border-gold/30">
+          <Sparkles className="w-3.5 h-3.5" />
+          {totalCards.toLocaleString()} {lang === 'de' ? 'Karten • ocgcore v11' : 'Cards • ocgcore v11'}
+        </div>
+      </div>
+
+      {lobbyMode === 'pvp' ? (
+        <PvPRoomPanel
+          lang={lang}
+          decks={decks}
+          selectedDeckId={playerDeckId}
+          room={pvpRoom}
+          inviteUrl={pvpInviteUrl}
+          initialJoinCode={pvpInitialCode}
+          initialInviteToken={pvpInitialInvite}
+          busy={pvpBusy}
+          error={pvpError}
+          onCreateRoom={onPvPCreateRoom}
+          onJoinRoom={onPvPJoinRoom}
+          onLeaveRoom={onPvPLeaveRoom}
+          onToggleReady={onPvPToggleReady}
+          onUpdateName={onPvPSetName}
+          onUpdateSettings={onPvPSetSettings}
+        />
+      ) : (
+      <>
       {/* Hero Banner */}
       <div className="rounded-2xl bg-gradient-to-br from-panel via-abyss to-slate-950 border border-borderline p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5 shadow-xl">
         <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-2 text-xs font-semibold px-2.5 py-1 rounded-full bg-gold/15 text-gold border border-gold/30">
-            <Sparkles className="w-3.5 h-3.5" />
-            {totalCards.toLocaleString()} {lang === 'de' ? 'Karten • Native ocgcore v11 Engine' : 'Cards • Native ocgcore v11 Engine'}
-          </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
             {t('lobbyTitle', lang)}
           </h1>
@@ -386,27 +501,37 @@ export const Lobby: React.FC<Props> = ({
           </p>
         </div>
       </div>
+      </>
+      )}
 
       {/* Deck Picker Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-xl bg-panel border border-borderline p-1">
-          <button
-            onClick={() => setPickFor('player')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
-              pickFor === 'player' ? 'bg-cyan-500/25 text-cyan-200' : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            1. {t('yourDeck', lang)}
-          </button>
-          <button
-            onClick={() => setPickFor('bot')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
-              pickFor === 'bot' ? 'bg-rose-500/25 text-rose-200' : 'text-slate-400 hover:text-white'
-            }`}
-          >
-            2. {t('botDeck', lang)}
-          </button>
-        </div>
+        {lobbyMode === 'bot' ? (
+          <div className="inline-flex rounded-xl bg-panel border border-borderline p-1">
+            <button
+              onClick={() => setPickFor('player')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
+                pickFor === 'player' ? 'bg-cyan-500/25 text-cyan-200' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              1. {t('yourDeck', lang)}
+            </button>
+            <button
+              onClick={() => setPickFor('bot')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition ${
+                pickFor === 'bot' ? 'bg-rose-500/25 text-rose-200' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              2. {t('botDeck', lang)}
+            </button>
+          </div>
+        ) : (
+          <div className="text-xs font-bold text-cyan-200 bg-cyan-950/50 border border-cyan-500/40 px-3 py-1.5 rounded-xl">
+            {lang === 'de'
+              ? 'Wähle dein PvP-Deck (Klick übernimmt es sofort):'
+              : 'Pick your PvP deck (click applies immediately):'}
+          </div>
+        )}
 
         <div className="flex flex-wrap gap-1.5">
           {(['all', 'favorites', 'starter', 'iconic', 'meta', 'custom'] as const).map((cat) => (

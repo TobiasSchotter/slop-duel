@@ -1,16 +1,45 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BookOpen, Globe, Layers, Swords } from 'lucide-react';
-import { fetchDecks, fetchHealth } from './api';
+import { BookOpen, Globe, Home, Layers, Swords } from 'lucide-react';
+import { createPvPRoom, fetchDecks, fetchHealth, joinPvPRoom } from './api';
 import { DeckBuilder } from './components/DeckBuilder';
 import { DuelArena } from './components/DuelArena';
+import { InstallPwaButton } from './components/InstallPwaButton';
 import { DuelLaunchConfig, Lobby } from './components/Lobby';
 import { HumanActionPayload } from './components/PromptModal';
 import { Regelbuch } from './components/Regelbuch';
 import { t } from './i18n';
-import { BoardState, Deck, Lang, ResumeState } from './types';
+import { BoardState, Deck, Lang, PvPRoomView, PvPTimerTick, ResumeState } from './types';
 
 type Tab = 'duel' | 'decks' | 'rules';
 const SAVED_DUEL_KEY = 'slop_duel_saved_session_v1';
+const SAVED_PVP_KEY = 'slop_duel_pvp_session_v1';
+
+interface SavedPvP {
+  code: string;
+  seatToken: string;
+  inviteUrl: string;
+}
+
+function loadSavedPvP(): SavedPvP | null {
+  try {
+    const raw = sessionStorage.getItem(SAVED_PVP_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SavedPvP;
+    if (parsed?.code && parsed?.seatToken) return parsed;
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function savePvPSession(s: SavedPvP | null) {
+  try {
+    if (!s) sessionStorage.removeItem(SAVED_PVP_KEY);
+    else sessionStorage.setItem(SAVED_PVP_KEY, JSON.stringify(s));
+  } catch {
+    // ignore
+  }
+}
 
 interface SavedDuel {
   config: DuelLaunchConfig;
@@ -87,7 +116,22 @@ export const App: React.FC = () => {
   const [rulesDrawer, setRulesDrawer] = useState(false);
   const [toast, setToast] = useState<string>('');
 
+  // PvP room & connection state
+  const [urlInvite] = useState(() => {
+    const sp = new URLSearchParams(window.location.search);
+    return {
+      code: (sp.get('room') || '').trim().toUpperCase(),
+      invite: (sp.get('invite') || '').trim(),
+    };
+  });
+  const [pvpRoom, setPvpRoom] = useState<PvPRoomView | null>(null);
+  const [pvpInviteUrl, setPvpInviteUrl] = useState<string>('');
+  const [pvpTimer, setPvpTimer] = useState<PvPTimerTick | null>(null);
+  const [pvpBusy, setPvpBusy] = useState(false);
+  const [pvpError, setPvpError] = useState('');
+
   const wsRef = useRef<WebSocket | null>(null);
+  const pvpWsRef = useRef<WebSocket | null>(null);
   const lastConfigRef = useRef<DuelLaunchConfig | null>(null);
   const langRef = useRef<Lang>(lang);
   langRef.current = lang;
@@ -107,11 +151,19 @@ export const App: React.FC = () => {
       .catch(() => {});
   }, [loadDecks]);
 
-  // Automatically restore an active duel seamlessly after a browser refresh (Cmd+Shift+R) or deploy!
+  // Automatically restore an active PvP room or Solo duel seamlessly after a browser refresh!
   useEffect(() => {
-    const saved = loadSavedDuel();
-    if (saved) {
-      resumeDuel(saved.config, saved.resume);
+    const savedPvP = loadSavedPvP();
+    if (savedPvP && (!urlInvite.code || urlInvite.code === savedPvP.code)) {
+      setPvpInviteUrl(savedPvP.inviteUrl);
+      connectPvPWS(savedPvP.code, savedPvP.seatToken);
+      return;
+    }
+    if (!urlInvite.code) {
+      const saved = loadSavedDuel();
+      if (saved) {
+        resumeDuel(saved.config, saved.resume);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -119,6 +171,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     return () => {
       wsRef.current?.close();
+      pvpWsRef.current?.close();
     };
   }, []);
 
@@ -171,7 +224,8 @@ export const App: React.FC = () => {
   };
 
   const sendWS = (payload: Record<string, unknown>) => {
-    const ws = wsRef.current;
+    const isPvPActive = duelStateRef.current?.mode === 'pvp' || Boolean(pvpWsRef.current);
+    const ws = isPvPActive ? pvpWsRef.current : wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(payload));
     } else {
@@ -182,6 +236,135 @@ export const App: React.FC = () => {
           : 'Connection to duel server was lost (e.g. after a server restart). Please reload the page!',
       );
     }
+  };
+
+  const connectPvPWS = (code: string, seatToken: string) => {
+    wsRef.current?.close();
+    wsRef.current = null;
+    pvpWsRef.current?.close();
+    setWsDisconnected(false);
+    setPvpError('');
+
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const ws = new WebSocket(
+      `${proto}//${window.location.host}/api/pvp/ws?room=${encodeURIComponent(code)}&seat_token=${encodeURIComponent(seatToken)}`,
+    );
+    pvpWsRef.current = ws;
+
+    ws.onopen = () => {
+      setWsDisconnected(false);
+      setTab('duel');
+    };
+
+    ws.onmessage = (ev) => {
+      if (pvpWsRef.current !== ws) return;
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'room' && msg.room) {
+          const r: PvPRoomView = msg.room;
+          setPvpRoom(r);
+          if (r.status === 'waiting') {
+            setDuelState(null);
+            setPvpTimer(null);
+          }
+        } else if (msg.type === 'state' && msg.state) {
+          setDuelState(msg.state as BoardState);
+          setTab('duel');
+        } else if (msg.type === 'timer') {
+          setPvpTimer({
+            my_remaining_sec: msg.my_remaining_sec,
+            opponent_remaining_sec: msg.opponent_remaining_sec,
+            turn_timer_sec: msg.turn_timer_sec,
+            active_player: msg.active_player,
+          });
+        } else if (msg.type === 'error' && msg.error) {
+          showToast(msg.error);
+        }
+      } catch {
+        // ignore malformed packet
+      }
+    };
+
+    ws.onclose = () => {
+      if (pvpWsRef.current === ws) {
+        setWsDisconnected(true);
+      }
+    };
+
+    ws.onerror = () => {
+      if (pvpWsRef.current !== ws) return;
+      setWsDisconnected(true);
+    };
+  };
+
+  const handlePvPCreateRoom = async (opts: {
+    name: string;
+    deckId: string;
+    format: 'mr5' | 'classic';
+    turnTimerSec: number;
+    allowCoach: boolean;
+  }) => {
+    setPvpBusy(true);
+    setPvpError('');
+    try {
+      const res = await createPvPRoom({
+        name: opts.name,
+        deck_id: opts.deckId,
+        format: opts.format,
+        turn_timer_sec: opts.turnTimerSec,
+        allow_coach: opts.allowCoach,
+      });
+      const fullInvite = `${window.location.origin}${res.invite_url}`;
+      setPvpRoom(res.room);
+      setPvpInviteUrl(fullInvite);
+      savePvPSession({ code: res.room.code, seatToken: res.seat_token, inviteUrl: fullInvite });
+      connectPvPWS(res.room.code, res.seat_token);
+    } catch (err) {
+      setPvpError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPvpBusy(false);
+    }
+  };
+
+  const handlePvPJoinRoom = async (opts: {
+    code: string;
+    inviteToken: string;
+    name: string;
+    deckId: string;
+  }) => {
+    setPvpBusy(true);
+    setPvpError('');
+    try {
+      const res = await joinPvPRoom(opts.code, {
+        invite_token: opts.inviteToken || undefined,
+        name: opts.name,
+        deck_id: opts.deckId,
+      });
+      setPvpRoom(res.room);
+      setPvpInviteUrl('');
+      savePvPSession({ code: res.room.code, seatToken: res.seat_token, inviteUrl: '' });
+      connectPvPWS(res.room.code, res.seat_token);
+      // Clean ?room=&invite= from address bar after joining cleanly
+      if (window.location.search.includes('room=')) {
+        window.history.replaceState({}, '', '/');
+      }
+    } catch (err) {
+      setPvpError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPvpBusy(false);
+    }
+  };
+
+  const handlePvPLeaveRoom = () => {
+    const pws = pvpWsRef.current;
+    pvpWsRef.current = null;
+    pws?.close();
+    savePvPSession(null);
+    setPvpRoom(null);
+    setPvpInviteUrl('');
+    setPvpTimer(null);
+    setDuelState(null);
+    setWsDisconnected(false);
   };
 
   const connectDuelWS = (cfg: DuelLaunchConfig, initPayload: Record<string, unknown>) => {
@@ -266,7 +449,14 @@ export const App: React.FC = () => {
     const ws = wsRef.current;
     wsRef.current = null;
     ws?.close();
+    const pws = pvpWsRef.current;
+    pvpWsRef.current = null;
+    pws?.close();
     localStorage.removeItem(SAVED_DUEL_KEY);
+    savePvPSession(null);
+    setPvpRoom(null);
+    setPvpInviteUrl('');
+    setPvpTimer(null);
     setWsDisconnected(false);
     setDuelState(null);
     setTab('duel');
@@ -275,10 +465,17 @@ export const App: React.FC = () => {
   const inLiveDuelView = tab === 'duel' && Boolean(duelState);
 
   return (
-    <div className={`${inLiveDuelView ? 'h-screen overflow-hidden' : 'min-h-screen'} flex flex-col bg-obsidian text-slate-100`}>
+    <div className={`${inLiveDuelView ? 'h-dvh-safe overflow-hidden' : 'min-h-dvh-safe'} flex flex-col bg-obsidian text-slate-100`}>
       {/* Top Navbar */}
-      <header className="h-11 px-3 sm:px-4 bg-abyss/95 border-b border-borderline flex items-center justify-between gap-2 sticky top-0 z-20 backdrop-blur">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <header className="safe-top h-11 px-2.5 sm:px-4 bg-abyss/95 border-b border-borderline flex items-center justify-between gap-2 sticky top-0 z-20 backdrop-blur">
+        <div className="flex items-center gap-2 min-w-0">
+          <a
+            href="https://slopgranate.de"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-gold hover:bg-panel transition shrink-0"
+            title={lang === 'de' ? 'Zurück zu slopgranate.de' : 'Back to slopgranate.de'}
+          >
+            <Home className="w-4 h-4" />
+          </a>
           <button onClick={() => setTab('duel')} className="flex items-center gap-2 shrink-0">
             <img src="/icon.svg" alt="" className="w-6 h-6" />
             <div className="text-left leading-tight flex items-baseline gap-2">
@@ -287,13 +484,13 @@ export const App: React.FC = () => {
             </div>
           </button>
 
-          <nav className="flex items-center gap-1 ml-2">
+          <nav className="flex items-center gap-1 ml-1 sm:ml-2">
             <NavBtn
               active={tab === 'duel'}
               onClick={() => setTab('duel')}
               icon={<Swords className="w-4 h-4" />}
               label={t('navDuel', lang)}
-              badge={duelState && duelState.winner == null ? 'LIVE' : undefined}
+              badge={duelState && duelState.winner == null ? (duelState.mode === 'pvp' ? 'PvP' : 'LIVE') : undefined}
             />
             <NavBtn
               active={tab === 'decks'}
@@ -310,7 +507,8 @@ export const App: React.FC = () => {
           </nav>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <InstallPwaButton lang={lang} />
           <button
             onClick={() => setLang(lang === 'de' ? 'en' : 'de')}
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-panel hover:bg-slate-800 border border-borderline text-xs font-bold text-slate-200 transition"
@@ -333,14 +531,24 @@ export const App: React.FC = () => {
               : 'Connection interrupted (e.g. after server update) — your duel progress is saved!'}
           </span>
           <div className="flex items-center gap-2">
-            {lastConfig && duelState.resume && (
+            {duelState.mode === 'pvp' ? (
+              <button
+                onClick={() => {
+                  const saved = loadSavedPvP();
+                  if (saved) connectPvPWS(saved.code, saved.seatToken);
+                }}
+                className="px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-obsidian font-extrabold text-xs"
+              >
+                {lang === 'de' ? 'Wiederverbinden' : 'Reconnect'}
+              </button>
+            ) : lastConfig && duelState.resume ? (
               <button
                 onClick={() => resumeDuel(lastConfig, duelState.resume!)}
                 className="px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-obsidian font-extrabold text-xs"
               >
                 {lang === 'de' ? 'Duell fortsetzen' : 'Resume Duel'}
               </button>
-            )}
+            ) : null}
             <button
               onClick={() => window.location.reload()}
               className="px-3 py-1 rounded-lg bg-amber-500 text-obsidian font-extrabold text-xs"
@@ -361,12 +569,20 @@ export const App: React.FC = () => {
                 lang={lang}
                 beginnerHelp={beginnerHelp}
                 shortcutsDisabled={tab !== 'duel' || rulesDrawer || duelState.winner != null}
+                pvpRoom={pvpRoom}
+                pvpTimer={pvpTimer}
                 onAction={handleAction}
                 onUndo={() => sendWS({ type: 'undo' })}
                 onUpdateSettings={(patch) => sendWS({ type: 'settings', ...patch })}
                 onStepBot={() => sendWS({ type: 'step' })}
                 onSurrender={() => sendWS({ type: 'surrender' })}
-                onRematch={() => lastConfig && startDuel(lastConfig)}
+                onRematch={() => {
+                  if (duelState.mode === 'pvp') {
+                    sendWS({ type: 'rematch' });
+                  } else if (lastConfig) {
+                    startDuel(lastConfig);
+                  }
+                }}
                 onBackLobby={handleBackLobby}
                 onOpenRules={() => setRulesDrawer(true)}
               />
@@ -380,6 +596,20 @@ export const App: React.FC = () => {
               onToggleBeginnerHelp={setBeginnerHelp}
               onStart={startDuel}
               totalCards={totalCards}
+              pvpModeInitial={Boolean(urlInvite.code)}
+              pvpRoom={pvpRoom}
+              pvpInviteUrl={pvpInviteUrl}
+              pvpInitialCode={urlInvite.code}
+              pvpInitialInvite={urlInvite.invite}
+              pvpBusy={pvpBusy}
+              pvpError={pvpError}
+              onPvPCreateRoom={handlePvPCreateRoom}
+              onPvPJoinRoom={handlePvPJoinRoom}
+              onPvPLeaveRoom={handlePvPLeaveRoom}
+              onPvPToggleReady={(ready) => sendWS({ type: 'set_ready', ready })}
+              onPvPSetDeck={(deckId) => sendWS({ type: 'set_deck', deck_id: deckId })}
+              onPvPSetName={(name) => sendWS({ type: 'set_name', name })}
+              onPvPSetSettings={(patch) => sendWS({ type: 'set_settings', ...patch })}
             />
           )}
 

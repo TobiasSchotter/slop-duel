@@ -3,9 +3,20 @@
 @tailwind utilities;
 
 @layer base {
+  html, body {
+    overscroll-behavior: none;
+    -webkit-text-size-adjust: 100%;
+  }
+
   html, body, #root {
     height: 100%;
     margin: 0;
+  }
+
+  button,
+  [role="button"] {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
 }
 
@@ -307,4 +318,97 @@
     transparent 70%
   );
   mix-blend-mode: color-dodge;
+}
+
+/* ==================== Mobile PWA & Samsung Galaxy S26 Ultra Polish ==================== */
+
+/* Safe-area inset utilities (punch-hole cutout in landscape, gesture nav bar in portrait) */
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.safe-left {
+  padding-left: env(safe-area-inset-left, 0px);
+}
+
+.safe-right {
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+.safe-x {
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+.safe-y {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Dynamic viewport height helpers for mobile browser chrome / standalone PWA */
+.h-dvh-safe {
+  height: 100vh;
+  height: 100dvh;
+}
+
+.min-h-dvh-safe {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+/* Crisp mobile touch behavior on duel cards (no 300ms delay, no Chrome "Save Image" menu on long-press) */
+.duel-card-tile,
+.touch-card {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.duel-mat img,
+.duel-card-tile img,
+.touch-card img {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  pointer-events: none;
+}
+
+/* Compact mobile landscape layout (e.g. Samsung Galaxy S26 Ultra ~412px height in landscape) */
+@media (max-height: 500px) and (orientation: landscape) {
+  .landscape-compact-header {
+    height: 2.25rem;
+    padding-top: 0.125rem;
+    padding-bottom: 0.125rem;
+  }
+
+  .landscape-compact-board {
+    gap: 0.25rem;
+    padding-top: 0.25rem;
+    padding-bottom: 0.25rem;
+  }
+
+  .landscape-tight-pad {
+    padding: 0.25rem 0.5rem;
+  }
+
+  .landscape-mini-text {
+    font-size: 0.6875rem;
+    line-height: 0.95rem;
+  }
+
+  .landscape-hide {
+    display: none !important;
+  }
+
+  .duel-mat {
+    padding-top: 0.25rem;
+    padding-bottom: 0.25rem;
+  }
 }

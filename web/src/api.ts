@@ -1,4 +1,4 @@
-import { BoardState, CardMeta, Deck, Lang } from './types';
+import { BoardState, CardMeta, Deck, Lang, PvPRoomView } from './types';
 
 export async function fetchHealth(): Promise<{ ok: boolean; cards: number; coach_enabled: boolean }> {
   const res = await fetch('/api/health');
@@ -143,4 +143,52 @@ export async function askCardTLDR(cardId: number, lang: Lang): Promise<string> {
   const advice = (data.advice || '').trim();
   if (advice) tldrCache.set(key, advice);
   return advice;
+}
+
+// ---------------- PvP Room REST API ----------------
+
+export async function createPvPRoom(req: {
+  name: string;
+  deck_id: string;
+  format: 'mr5' | 'classic';
+  turn_timer_sec: number;
+  allow_coach: boolean;
+}): Promise<{
+  room: PvPRoomView;
+  seat: number;
+  seat_token: string;
+  invite_token: string;
+  invite_url: string;
+}> {
+  const res = await fetch('/api/pvp/rooms', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(req),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+export async function joinPvPRoom(
+  code: string,
+  req: {
+    invite_token?: string;
+    name: string;
+    deck_id: string;
+    seat_token?: string;
+  },
+): Promise<{
+  room: PvPRoomView;
+  seat: number;
+  seat_token: string;
+}> {
+  const res = await fetch(`/api/pvp/rooms/${encodeURIComponent(code)}/join`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(req),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
 }

@@ -3,6 +3,7 @@ import {
   BookOpen,
   Bot,
   Check,
+  Clock,
   Crosshair,
   Flag,
   Layers,
@@ -18,6 +19,8 @@ import {
   Trophy,
   Volume2,
   VolumeX,
+  Wifi,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { askCoach } from '../api';
@@ -32,6 +35,8 @@ import {
   LOC,
   POS,
   PromptCard,
+  PvPRoomView,
+  PvPTimerTick,
 } from '../types';
 import { CardInspector } from './CardInspector';
 import { HumanActionPayload, isFieldTargetPrompt, PromptModal } from './PromptModal';
@@ -41,6 +46,8 @@ interface Props {
   lang: Lang;
   beginnerHelp: boolean;
   shortcutsDisabled?: boolean;
+  pvpRoom?: PvPRoomView | null;
+  pvpTimer?: PvPTimerTick | null;
   onAction: (action: HumanActionPayload) => void;
   onUndo: () => void;
   onUpdateSettings: (patch: { speed?: string; paused?: boolean; chain_mode?: string }) => void;
@@ -66,6 +73,8 @@ export const DuelArena: React.FC<Props> = ({
   lang,
   beginnerHelp,
   shortcutsDisabled = false,
+  pvpRoom = null,
+  pvpTimer = null,
   onAction,
   onUndo,
   onUpdateSettings,
@@ -75,6 +84,11 @@ export const DuelArena: React.FC<Props> = ({
   onBackLobby,
   onOpenRules,
 }) => {
+  const isPvP = state.mode === 'pvp';
+  const opponentLabel = isPvP
+    ? state.opponent_name || (lang === 'de' ? 'Gegner' : 'Opponent')
+    : 'Bot';
+  const allowCoach = !isPvP || Boolean(pvpRoom?.allow_coach);
   const [inspectCard, setInspectCard] = useState<{ code: number; live?: CardView } | null>(null);
   const [actionMenu, setActionMenu] = useState<{
     title: string;
@@ -91,7 +105,7 @@ export const DuelArena: React.FC<Props> = ({
   const [coachLoading, setCoachLoading] = useState(false);
   const [coachPendingQ, setCoachPendingQ] = useState('');
   const nextCoachIdRef = useRef(1);
-  const [rightTab, setRightTab] = useState<'coach' | 'log'>('coach');
+  const [rightTab, setRightTab] = useState<'coach' | 'log'>(() => (allowCoach ? 'coach' : 'log'));
   const [mobilePanel, setMobilePanel] = useState<'none' | 'inspector' | 'log'>('none');
   const [fieldSelected, setFieldSelected] = useState<number[]>([]);
   const [sfxOn, setSfxOn] = useState(() => duelAudio.isSfxEnabled());
@@ -302,10 +316,10 @@ export const DuelArena: React.FC<Props> = ({
       ) {
         e.preventDefault();
         onAction({ cmd: 'to_ep' });
-      } else if ((k === 'z' || k === 'u') && state.can_undo) {
+      } else if ((k === 'z' || k === 'u') && state.can_undo && !isPvP) {
         e.preventDefault();
         onUndo();
-      } else if (k === ' ' && tag !== 'BUTTON') {
+      } else if (k === ' ' && tag !== 'BUTTON' && !isPvP) {
         e.preventDefault();
         if (state.paused) {
           if (state.turn_player === 1) onStepBot();
@@ -316,7 +330,7 @@ export const DuelArena: React.FC<Props> = ({
       } else if (k === 'r') {
         e.preventDefault();
         onOpenRules();
-      } else if (k === 'c' && !coachLoading) {
+      } else if (k === 'c' && !coachLoading && allowCoach) {
         e.preventDefault();
         triggerCoachRef.current(
           lang === 'de'
@@ -744,11 +758,28 @@ export const DuelArena: React.FC<Props> = ({
         }, 0)
       : fieldSelected.length;
 
+  const turnTimerTotal = pvpTimer?.turn_timer_sec ?? state.turn_timer_sec ?? 0;
+  const activeTimerSec =
+    turnTimerTotal > 0
+      ? pvpTimer
+        ? pvpTimer.active_player === 0
+          ? pvpTimer.my_remaining_sec
+          : pvpTimer.opponent_remaining_sec
+        : state.turn_remaining_sec ?? turnTimerTotal
+      : 0;
+  const timerActiveIsMe = pvpTimer ? pvpTimer.active_player === 0 : !state.waiting_for_opponent;
+  const formatClock = (sec: number) => {
+    const s = Math.max(0, Math.floor(sec));
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return `${m}:${r < 10 ? '0' : ''}${r}`;
+  };
+
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-obsidian">
       {/* Top Control & Status Strip */}
-      <div className="px-3 py-1.5 bg-abyss border-b border-borderline flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-2">
+      <div className="landscape-compact-header px-3 py-1.5 bg-abyss border-b border-borderline flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-2 flex-wrap">
           <span className="px-2 py-0.5 rounded bg-panel border border-borderline font-bold text-gold">
             {t('turn', lang)} {state.turn}
           </span>
@@ -757,8 +788,58 @@ export const DuelArena: React.FC<Props> = ({
               state.turn_player === 0 ? 'bg-cyan-500/20 text-cyan-300' : 'bg-rose-500/20 text-rose-300'
             }`}
           >
-            {state.turn_player === 0 ? t('yourTurn', lang) : t('botTurn', lang)}
+            {state.turn_player === 0
+              ? t('yourTurn', lang)
+              : isPvP
+                ? lang === 'de'
+                  ? `${opponentLabel}s Zug`
+                  : `${opponentLabel}'s Turn`
+                : t('botTurn', lang)}
           </span>
+          {isPvP && (
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-bold ${
+                state.opponent_connected === false
+                  ? 'bg-amber-950/70 border-amber-500/60 text-amber-300'
+                  : 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300'
+              }`}
+            >
+              {state.opponent_connected === false ? (
+                <>
+                  <WifiOff className="w-3 h-3" /> {lang === 'de' ? 'Getrennt…' : 'Offline…'}
+                </>
+              ) : (
+                <>
+                  <Wifi className="w-3 h-3" /> PvP
+                </>
+              )}
+            </span>
+          )}
+          {isPvP && turnTimerTotal > 0 && (
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono font-bold text-[11px] ${
+                activeTimerSec <= 15
+                  ? 'bg-rose-950 border-rose-400 text-rose-200 animate-pulse'
+                  : activeTimerSec <= 30
+                    ? 'bg-amber-950 border-gold text-gold'
+                    : timerActiveIsMe
+                      ? 'bg-cyan-950/60 border-cyan-500/50 text-cyan-200'
+                      : 'bg-panel border-borderline text-slate-300'
+              }`}
+              title={
+                timerActiveIsMe
+                  ? lang === 'de'
+                    ? 'Deine verbleibende Zugzeit'
+                    : 'Your remaining turn time'
+                  : lang === 'de'
+                    ? `Verbleibende Zugzeit von ${opponentLabel}`
+                    : `${opponentLabel}'s remaining turn time`
+              }
+            >
+              <Clock className="w-3 h-3" />
+              {formatClock(activeTimerSec)}
+            </span>
+          )}
           {/* Phase Pills */}
           <div className="hidden md:flex items-center gap-1 ml-1">
             {phases.map((ph) => (
@@ -778,47 +859,51 @@ export const DuelArena: React.FC<Props> = ({
 
         {/* Pacing, Undo, Chain, Rules Controls */}
         <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            disabled={!state.can_undo}
-            onClick={onUndo}
-            className="px-2 py-1 rounded-lg bg-panel disabled:opacity-35 hover:bg-slate-800 border border-borderline text-slate-200 flex items-center gap-1"
-            title={t('undo', lang)}
-          >
-            <RotateCcw className="w-3.5 h-3.5 text-cyanfx" />
-            <span className="hidden sm:inline">{t('undo', lang)}</span>
-          </button>
+          {!isPvP && (
+            <>
+              <button
+                disabled={!state.can_undo}
+                onClick={onUndo}
+                className="px-2 py-1 rounded-lg bg-panel disabled:opacity-35 hover:bg-slate-800 border border-borderline text-slate-200 flex items-center gap-1"
+                title={t('undo', lang)}
+              >
+                <RotateCcw className="w-3.5 h-3.5 text-cyanfx" />
+                <span className="hidden sm:inline">{t('undo', lang)}</span>
+              </button>
 
-          <button
-            onClick={() => onUpdateSettings({ paused: !state.paused })}
-            className={`px-2 py-1 rounded-lg border flex items-center gap-1 ${
-              state.paused
-                ? 'bg-amber-500/20 border-gold text-gold'
-                : 'bg-panel border-borderline text-slate-200 hover:bg-slate-800'
-            }`}
-          >
-            {state.paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-            <span className="hidden sm:inline">{state.paused ? t('resume', lang) : t('pause', lang)}</span>
-          </button>
+              <button
+                onClick={() => onUpdateSettings({ paused: !state.paused })}
+                className={`px-2 py-1 rounded-lg border flex items-center gap-1 ${
+                  state.paused
+                    ? 'bg-amber-500/20 border-gold text-gold'
+                    : 'bg-panel border-borderline text-slate-200 hover:bg-slate-800'
+                }`}
+              >
+                {state.paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                <span className="hidden sm:inline">{state.paused ? t('resume', lang) : t('pause', lang)}</span>
+              </button>
 
-          {state.paused && (
-            <button
-              onClick={onStepBot}
-              className="px-2 py-1 rounded-lg bg-cyan-500/20 border border-cyanfx text-cyan-200 flex items-center gap-1"
-            >
-              <SkipForward className="w-3.5 h-3.5" /> {t('step', lang)}
-            </button>
+              {state.paused && (
+                <button
+                  onClick={onStepBot}
+                  className="px-2 py-1 rounded-lg bg-cyan-500/20 border border-cyanfx text-cyan-200 flex items-center gap-1"
+                >
+                  <SkipForward className="w-3.5 h-3.5" /> {t('step', lang)}
+                </button>
+              )}
+
+              <select
+                value={state.speed}
+                onChange={(e) => onUpdateSettings({ speed: e.target.value })}
+                className="px-2 py-1 rounded-lg bg-panel border border-borderline text-slate-200 text-xs"
+                title={t('speed', lang)}
+              >
+                <option value="slow">🐢 {lang === 'de' ? 'Lernmodus' : 'Slow'}</option>
+                <option value="normal">▶ Normal</option>
+                <option value="fast">⚡ {lang === 'de' ? 'Schnell' : 'Fast'}</option>
+              </select>
+            </>
           )}
-
-          <select
-            value={state.speed}
-            onChange={(e) => onUpdateSettings({ speed: e.target.value })}
-            className="px-2 py-1 rounded-lg bg-panel border border-borderline text-slate-200 text-xs"
-            title={t('speed', lang)}
-          >
-            <option value="slow">🐢 {lang === 'de' ? 'Lernmodus' : 'Slow'}</option>
-            <option value="normal">▶ Normal</option>
-            <option value="fast">⚡ {lang === 'de' ? 'Schnell' : 'Fast'}</option>
-          </select>
 
           <button
             onClick={() => {
@@ -1044,6 +1129,15 @@ export const DuelArena: React.FC<Props> = ({
                 ) : null}
               </div>
             </div>
+          ) : isPvP && state.waiting_for_opponent ? (
+            <div className="shrink-0 px-2.5 py-1 rounded-lg bg-cyan-950/75 border border-cyan-500/50 text-[11px] text-cyan-100 flex items-center gap-2 shadow">
+              <Loader2 className="w-3.5 h-3.5 text-cyanfx animate-spin shrink-0" />
+              <span className="truncate font-semibold">
+                {lang === 'de'
+                  ? `Warte auf Entscheidung von ${opponentLabel}…`
+                  : `Waiting for ${opponentLabel}'s move…`}
+              </span>
+            </div>
           ) : (state.bot_note_de || state.bot_note_en) ? (
             <div className="shrink-0 px-2.5 py-1 rounded-lg bg-rose-950/70 border border-rose-500/40 text-[11px] text-rose-100 flex items-center gap-2 shadow">
               <Bot className="w-3.5 h-3.5 text-rose-400 shrink-0" />
@@ -1061,7 +1155,7 @@ export const DuelArena: React.FC<Props> = ({
                     : 'bg-rose-950/80 border-rose-500/50 text-rose-300'
                 }`}
               >
-                BOT LP: {p1.lp}
+                {isPvP ? opponentLabel.toUpperCase() : 'BOT'} LP: {p1.lp}
               </span>
               {lpDelta.p1 !== undefined && (
                 <span
@@ -1100,7 +1194,7 @@ export const DuelArena: React.FC<Props> = ({
                 label="EXTRA"
                 count={p1.extra_count}
                 accent="border-purple-700/60 text-purple-300"
-                onClick={() => setPileModal({ title: 'Bot Extra', cards: p1.extra })}
+                onClick={() => setPileModal({ title: `${opponentLabel} Extra`, cards: p1.extra })}
               />
               {[4, 3, 2, 1, 0].map((seq) => (
                 <div key={`p1-st-${seq}`} className="h-full min-h-0 flex items-center justify-center">
@@ -1116,7 +1210,7 @@ export const DuelArena: React.FC<Props> = ({
                 label="GY"
                 count={p1.grave.length}
                 accent="border-amber-700/60 text-amber-300"
-                onClick={() => setPileModal({ title: `Bot ${t('graveyard', lang)}`, cards: p1.grave })}
+                onClick={() => setPileModal({ title: `${opponentLabel} ${t('graveyard', lang)}`, cards: p1.grave })}
               />
               {[4, 3, 2, 1, 0].map((seq) => (
                 <div key={`p1-mz-${seq}`} className="h-full min-h-0 flex items-center justify-center">
@@ -1461,6 +1555,19 @@ export const DuelArena: React.FC<Props> = ({
           </div>
 
           {rightTab === 'coach' ? (
+            !allowCoach ? (
+              <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-2 text-xs text-slate-400">
+                <Sparkles className="w-6 h-6 text-slate-600" />
+                <div className="font-bold text-slate-200">
+                  {lang === 'de' ? 'KI-Coach im PvP deaktiviert' : 'AI Coach disabled in PvP'}
+                </div>
+                <p>
+                  {lang === 'de'
+                    ? 'Für faire PvP-Duelle ist der KI-Coach standardmäßig aus. Der Host kann im Warteraum „Lern-PvP“ aktivieren.'
+                    : 'AI Coach is off by default for fair PvP duels. The host can enable Learning PvP in the waiting room.'}
+                </p>
+              </div>
+            ) : (
             <div className="flex-1 min-h-0 flex flex-col p-2.5 gap-2 overflow-hidden">
               {/* Quick-Ask Beginner Chips */}
               <div className="shrink-0 flex flex-col gap-1.5">
@@ -1609,6 +1716,7 @@ export const DuelArena: React.FC<Props> = ({
                 </button>
               </form>
             </div>
+            )
           ) : (
             <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-1.5 text-xs">
               {(state.recent_logs || []).slice().reverse().map((l) => (
@@ -1911,12 +2019,29 @@ export const DuelArena: React.FC<Props> = ({
             <p className="text-sm text-slate-300">
               {lang === 'de' ? state.win_reason_de : state.win_reason_en}
             </p>
+            {isPvP && pvpRoom && (
+              <div className="text-xs text-cyan-200">
+                {pvpRoom.seats[1 - pvpRoom.my_seat]?.rematch_want
+                  ? lang === 'de'
+                    ? `${opponentLabel} möchte eine Revanche!`
+                    : `${opponentLabel} wants a rematch!`
+                  : pvpRoom.seats[pvpRoom.my_seat]?.rematch_want
+                    ? lang === 'de'
+                      ? `Warte auf ${opponentLabel} für die Revanche…`
+                      : `Waiting for ${opponentLabel} to accept rematch…`
+                    : null}
+              </div>
+            )}
             <div className="flex gap-3 justify-center pt-2">
               <button
                 onClick={onRematch}
                 className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-obsidian font-extrabold text-sm"
               >
-                {t('rematch', lang)}
+                {isPvP && pvpRoom?.seats[pvpRoom.my_seat]?.rematch_want
+                  ? lang === 'de'
+                    ? 'Revanche angefragt ✓'
+                    : 'Rematch Requested ✓'
+                  : t('rematch', lang)}
               </button>
               <button
                 onClick={onBackLobby}

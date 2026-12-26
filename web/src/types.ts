@@ -196,6 +196,7 @@ export interface BoardState {
   players: [PlayerBoard, PlayerBoard];
   chain?: ChainLinkView[];
   prompt?: Prompt;
+  waiting_for_opponent?: boolean;
   winner?: number | null;
   win_reason_de?: string;
   win_reason_en?: string;
@@ -205,11 +206,48 @@ export interface BoardState {
   paused: boolean;
   chain_mode: string;
   format: string;
+  mode?: 'bot' | 'pvp';
+  my_name?: string;
+  opponent_name?: string;
+  opponent_connected?: boolean;
+  turn_timer_sec?: number;
+  turn_remaining_sec?: number;
   bot_note_de?: string;
   bot_note_en?: string;
   last_event?: LogEntry;
   recent_logs?: LogEntry[];
   resume?: ResumeState;
+}
+
+export interface PvPSeatView {
+  seat: number;
+  occupied: boolean;
+  name?: string;
+  deck_id?: string;
+  deck_selected: boolean;
+  ready: boolean;
+  connected: boolean;
+  rematch_want: boolean;
+}
+
+export interface PvPRoomView {
+  code: string;
+  invite_token?: string;
+  status: 'waiting' | 'playing' | 'finished';
+  format: 'mr5' | 'classic' | string;
+  turn_timer_sec: number;
+  allow_coach: boolean;
+  my_seat: number;
+  match_count: number;
+  created_at: number;
+  seats: [PvPSeatView, PvPSeatView];
+}
+
+export interface PvPTimerTick {
+  my_remaining_sec: number;
+  opponent_remaining_sec: number;
+  turn_timer_sec: number;
+  active_player: number;
 }
 
 // Engine constants matching internal/ocgcore/constants.go

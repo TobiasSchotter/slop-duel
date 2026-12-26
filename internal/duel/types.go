@@ -63,6 +63,7 @@ type LogEntry struct {
 	Phase    string `json:"phase"`
 	Kind     string `json:"kind"` // "turn", "phase", "summon", "chain", "attack", "damage", "move", "info", "win", "bot_note"
 	CardCode uint32 `json:"card_code,omitempty"`
+	Player   *uint8 `json:"player,omitempty"` // nil for neutral; 0=self, 1=opponent (remapped in SnapshotFor)
 	TextDE   string `json:"text_de"`
 	TextEN   string `json:"text_en"`
 }
@@ -95,28 +96,35 @@ type ActivationStat struct {
 
 // BoardState is the full synchronized state pushed to the UI over WebSocket.
 type BoardState struct {
-	Turn            int              `json:"turn"`
-	TurnPlayer      uint8            `json:"turn_player"`
-	Phase           uint16           `json:"phase"`
-	PhaseName       string           `json:"phase_name"`
-	Players         [2]PlayerBoard   `json:"players"`
-	Chain           []ChainLinkView  `json:"chain"`
-	Prompt          *Prompt          `json:"prompt,omitempty"`
-	Winner          *int             `json:"winner,omitempty"` // nil while playing, 0=human, 1=bot, 2=draw
-	WinReasonDE     string           `json:"win_reason_de,omitempty"`
-	WinReasonEN     string           `json:"win_reason_en,omitempty"`
-	CanUndo         bool             `json:"can_undo"`
-	Difficulty      string           `json:"difficulty"`
-	Speed           string           `json:"speed"`
-	Paused          bool             `json:"paused"`
-	ChainMode       string           `json:"chain_mode"` // "auto", "on", "off"
-	Format          string           `json:"format"`     // "mr5", "classic"
-	BotNoteDE       string           `json:"bot_note_de,omitempty"`
-	BotNoteEN       string           `json:"bot_note_en,omitempty"`
-	LastEvent       *LogEntry        `json:"last_event,omitempty"`
-	RecentLogs      []LogEntry       `json:"recent_logs"`
-	ActivationStats []ActivationStat `json:"activation_stats,omitempty"`
-	Resume          *ResumeState     `json:"resume,omitempty"`
+	Turn               int              `json:"turn"`
+	TurnPlayer         uint8            `json:"turn_player"`
+	Phase              uint16           `json:"phase"`
+	PhaseName          string           `json:"phase_name"`
+	Players            [2]PlayerBoard   `json:"players"`
+	Chain              []ChainLinkView  `json:"chain"`
+	Prompt             *Prompt          `json:"prompt,omitempty"`
+	WaitingForOpponent bool             `json:"waiting_for_opponent,omitempty"`
+	Winner             *int             `json:"winner,omitempty"` // nil while playing, 0=self, 1=opponent/bot, 2=draw
+	WinReasonDE        string           `json:"win_reason_de,omitempty"`
+	WinReasonEN        string           `json:"win_reason_en,omitempty"`
+	CanUndo            bool             `json:"can_undo"`
+	Difficulty         string           `json:"difficulty"`
+	Speed              string           `json:"speed"`
+	Paused             bool             `json:"paused"`
+	ChainMode          string           `json:"chain_mode"` // "auto", "on", "off"
+	Format             string           `json:"format"`     // "mr5", "classic"
+	Mode               string           `json:"mode,omitempty"` // "bot" or "pvp"
+	MyName             string           `json:"my_name,omitempty"`
+	OpponentName       string           `json:"opponent_name,omitempty"`
+	OpponentConnected  *bool            `json:"opponent_connected,omitempty"`
+	TurnTimerSec       int              `json:"turn_timer_sec,omitempty"`
+	TurnRemainingSec   int              `json:"turn_remaining_sec,omitempty"`
+	BotNoteDE          string           `json:"bot_note_de,omitempty"`
+	BotNoteEN          string           `json:"bot_note_en,omitempty"`
+	LastEvent          *LogEntry        `json:"last_event,omitempty"`
+	RecentLogs         []LogEntry       `json:"recent_logs"`
+	ActivationStats    []ActivationStat `json:"activation_stats,omitempty"`
+	Resume             *ResumeState     `json:"resume,omitempty"`
 }
 
 // ---------------- Interactive Prompts ----------------
