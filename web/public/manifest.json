@@ -1,6 +1,6 @@
 {
-  "name": "SLOP-DUEL — Yu-Gi-Oh! Simulator",
-  "short_name": "SLOP-DUEL",
+  "name": "YGO-DUEL — Yu-Gi-Oh! Simulator",
+  "short_name": "YGO-DUEL",
   "description": "Yu-Gi-Oh! Master Rule 5 Simulator, Deck Builder & Regelbuch (DE/EN)",
   "id": "/",
   "start_url": "/",

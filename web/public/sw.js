@@ -1,10 +1,10 @@
-// SLOP-DUEL Service Worker
+// YGO-DUEL Service Worker
 // Intentionally minimal and auth-safe:
 // - Caches ONLY static PWA manifest & icon assets.
 // - Never intercepts HTML, JS, CSS, /api/*, /unlock, or WebSocket requests so
 //   deployments are always fresh and passcode/cookie redirects never conflict.
 
-const CACHE_NAME = 'slop-duel-pwa-assets-v1';
+const CACHE_NAME = 'ygo-duel-pwa-assets-v2';
 const STATIC_PWA_ASSETS = new Set([
   '/manifest.json',
   '/icon.svg',

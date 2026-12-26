@@ -278,13 +278,13 @@ func (s *Server) handleUnlockPage(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("err") == "1" {
 		errMsg = `<p style="color:#f87171;margin-bottom:12px;">Falscher Zugangscode / Invalid passcode</p>`
 	}
-	fmt.Fprintf(w, `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Slop-Duel — Unlock</title>
+	fmt.Fprintf(w, `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#080d1a"><link rel="manifest" href="/manifest.json"><link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><title>YGO-DUEL — Unlock</title>
 <style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b1020;color:#e5e7eb;font-family:system-ui,sans-serif;}
 form{background:#131b31;border:1px solid #2a3759;padding:28px;border-radius:16px;width:min(360px,90vw);box-shadow:0 20px 50px rgba(0,0,0,.45);}
 h1{margin:0 0 8px;font-size:22px;color:#fbbf24;}p{margin:0 0 16px;color:#94a3b8;font-size:14px;}
 input{width:100%%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #334155;background:#0b1020;color:#fff;font-size:16px;margin-bottom:12px;}
 button{width:100%%;padding:12px;border-radius:10px;border:0;background:linear-gradient(135deg,#f59e0b,#d97706);color:#0b1020;font-weight:700;font-size:15px;cursor:pointer;}
-</style></head><body><form method="POST" action="/unlock"><h1>SLOP-DUEL</h1><p>Privater Yu-Gi-Oh! Simulator — Zugangscode eingeben</p>%s<input name="passcode" type="password" placeholder="Passcode" autofocus required><button type="submit">Freischalten</button></form></body></html>`, errMsg)
+</style></head><body><form method="POST" action="/unlock"><h1>YGO-DUEL</h1><p>Privater Yu-Gi-Oh! Simulator — Zugangscode eingeben</p>%s<input name="passcode" type="password" placeholder="Passcode" autofocus required><button type="submit">Freischalten</button></form></body></html>`, errMsg)
 }
 
 func (s *Server) handleUnlockPost(w http.ResponseWriter, r *http.Request) {

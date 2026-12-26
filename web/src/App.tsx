@@ -479,7 +479,7 @@ export const App: React.FC = () => {
           <button onClick={() => setTab('duel')} className="flex items-center gap-2 shrink-0">
             <img src="/icon.svg" alt="" className="w-6 h-6" />
             <div className="text-left leading-tight flex items-baseline gap-2">
-              <div className="font-black tracking-wide text-gold text-sm">SLOP-DUEL</div>
+              <div className="font-black tracking-wide text-gold text-sm">YGO-DUEL</div>
               <div className="hidden xl:block text-[10px] text-slate-400">{t('appSubtitle', lang)}</div>
             </div>
           </button>
