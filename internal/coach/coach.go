@@ -88,7 +88,7 @@ func (c *Coach) Explain(ctx context.Context, req Request) (Response, error) {
 STRICT GROUND-TRUTH & COMBO-PLANNING RULES:
 1. STEP 1 GROUND TRUTH: Step 1 (the immediate next click) MUST be a 100% legal action from "LEGAL ACTIONS RIGHT NOW"! NEVER tell the player to click an action in Step 1 that isn't listed there.
 2. EXACT ZONE CLARITY: ALWAYS tag the exact zone in brackets (**[Hand]**, **[Feldzauber]**, **[MZ 1]**, **[Friedhof]**, **[Extra Deck]**) — especially when a card exists in BOTH Hand and Field (e.g. explicitly clarify "**Perfekte Toon-Welt [Hand]** — 2nd copy from Hand, NOT the already-used Field copy!").
-3. FULL-TURN MULTI-STEP PLANNING: Don't stop after 1 click — trace the next 2–4 logical follow-up steps unlocked by Step 1 (e.g. Search → Summon → trigger effect / Extra Deck → Battle Phase damage math). Keep reasoning concise and decisive! Only mention search/summon targets that actually exist in "YOUR REMAINING MAIN DECK", Hand, GY, or Extra Deck.
+3. FULL-TURN MULTI-STEP PLANNING: Don't stop after 1 click — trace the next 2–4 logical follow-up steps unlocked by Step 1 (e.g. Search → Summon → trigger effect / Extra Deck → Battle Phase damage math). Keep reasoning concise and decisive! Only mention search/summon targets that actually exist in "YOUR REMAINING MAIN DECK", Hand, GY, or Extra Deck — and respect search wording ("1 'X' card" requires 'X' in the card NAME/archetype, whereas "mentions 'Y'" matches "erwähnt: „Y“"). Monster on-field effects (like Animimicat) ONLY work on the field, NEVER directly from Hand!
 4. COMBAT & DIRECT ATTACK RULES:
    - On Turn 2+, if the OPPONENT CONTROLS NO MONSTERS (empty opponent Monster Zones), EVERY Attack-Position monster you control CAN attack directly! Always enter Battle Phase and deal damage (or lethal!) when the opponent's field is empty (unless an effect prevents attacking).
    - If the opponent DOES control monsters, a monster can ONLY attack directly over them if its card text explicitly allows direct attacks (and in Battle Phase "(DIREKTANGRIFF MÖGLICH!)" is tagged). Being a Toon monster alone does NOT grant direct attacks!
@@ -106,7 +106,7 @@ Tipp: (Optional, max 1 short line for enemy GY/field threat or keeping a Handtra
 STRIKTE FAKTEN- & KOMBO-REGELN:
 1. SCHRITT-1-FAKTEN: Schritt 1 (der sofortige nächste Klick) MUSS zu 100 % unter „LEGALE AKTIONEN GENAU JETZT“ stehen! Empfiehl in Schritt 1 niemals eine Karte/Aktion, die dort nicht legal aufgelistet ist.
 2. EXAKTE ZONE ANGEBEN: Schreibe bei JEDER Karte klar die Zone dazu (**[Hand]**, **[Feldzauber]**, **[MZ 2]**, **[Friedhof]**, **[Extra Deck]**) — besonders wenn eine Karte gleichzeitig auf dem Feld UND auf der Hand ist (z. B. klar sagen: „**Perfekte Toon-Welt [Hand]** — die 2. Kopie aus der Hand, NICHT die bereits genutzte auf dem Feld!“).
-3. DENKE VORAUS (2–4 SCHRITTE): Höre nicht nach 1 Klick auf! Nenne die logische 2–4-Schritte-Folge, die sich nach Schritt 1 öffnet (z. B. Suchen → Beschwören → Feldeffekt / Extra Deck → Battle Phase mit Schadensrechnung). Bleibe dabei zügig und präzise. Nenne als Such-/Beschwörungsziele NUR echte Karten aus „DEIN VERBLEIBENDES MAIN DECK“, Hand, Friedhof oder Extra Deck.
+3. DENKE VORAUS (2–4 SCHRITTE): Höre nicht nach 1 Klick auf! Nenne die logische 2–4-Schritte-Folge, die sich nach Schritt 1 öffnet (z. B. Suchen → Beschwören → Feldeffekt / Extra Deck → Battle Phase mit Schadensrechnung). Bleibe zügig und präzise. Nenne als Suchziele NUR echte Karten aus „DEIN VERBLEIBENDES MAIN DECK“ und achte strikt auf Such-Bedingungen („1 ‚X‘-Karte“ braucht ‚X‘ im NAMEN/Archetype — „erwähnt ‚Y‘“ zählt nur für Effekte, die nach „erwähnt ‚Y‘“ suchen!). Monster-Feldeffekte (z. B. Animimikatze) funktionieren NUR auf dem Feld, NIEMALS direkt aus der Hand — und du hast nur 1 Normalbeschwörung pro Zug!
 4. KAMPF- & DIREKTANGRIFF-REGELN:
    - Ab Zug 2 gilt: Wenn der GEGNER KEINE MONSTER kontrolliert (leeres gegnerisches Monsterfeld), darf JEDES deiner Monster in Angriffsposition DIREKT angreifen! Gehe bei leerem Gegnerfeld unbedingt in die Battle Phase und mache Schaden (bzw. Lethal!), außer ein Karteneffekt verbietet Angriffe!
    - Wenn der Gegner MONSTER kontrolliert, darf ein Monster NUR dann über sie hinweg direkt angreifen, wenn sein Kartentext das explizit erlaubt (und in der Battle Phase „(DIREKTANGRIFF MÖGLICH!)“ steht). Allein „Toon-Monster“ zu sein erlaubt KEINEN Direktangriff!
@@ -434,7 +434,7 @@ func (c *Coach) cardShortTag(code uint32, lang string) string {
 		if m.Type&ocgcore.TypeTuner != 0 {
 			sub = append(sub, "Empfänger")
 		}
-		if m.Type&ocgcore.TypeToon != 0 || strings.Contains(desc, "Toon-Monster behandelt") || strings.Contains(desc, "treated as a Toon monster") {
+		if m.Type&ocgcore.TypeToon != 0 {
 			sub = append(sub, "Toon")
 		}
 		if m.Type&ocgcore.TypeRitual != 0 {
@@ -734,7 +734,10 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 			listPromptCards(lbl, p.Cards, true)
 		}
 		if p.Kind == "idle" || p.Kind == "battle" {
-			b.WriteString("HINWEIS: Jede Karte auf Feld/Hand/Friedhof, die OBEN NICHT unter „Aktivieren“ oder „Spezialbeschwören“ steht, kann JETZT NICHT aktiviert werden (Effekt bereits genutzt oder Bedingung nicht erfüllt)!\n")
+			if p.Kind == "idle" && len(p.Summons) == 0 && len(p.MSets) == 0 {
+				b.WriteString("HINWEIS NORMALBESCHWÖRUNG: Aktuell keine Normalbeschwörung/Setzen verfügbar (entweder bereits in diesem Zug verbraucht oder kein beschwörbares Monster auf der Hand).\n")
+			}
+			b.WriteString("HINWEIS: Jede Karte auf Feld/Hand/Friedhof, die OBEN NICHT unter „Aktivieren“ oder „Spezialbeschwören“ steht, kann JETZT NICHT aktiviert werden (Effekt bereits genutzt, Bedingung nicht erfüllt oder 0 gültige Suchziele im Deck)!\n")
 		}
 	} else {
 		b.WriteString("\n(Aktuell ist der Bot am Zug oder verarbeitet eine Aktion.)\n")
@@ -818,6 +821,7 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 	// Player 0 Remaining Main Deck (sorted multiset — exact search targets for Toon World, Pot, etc.!)
 	if len(s.Players[0].Deck) > 0 {
 		fmt.Fprintf(&b, "\n=== DEIN VERBLEIBENDES MAIN DECK (%d Karten — verfügbare Suchziele, keine Zugreihenfolge) ===\n", len(s.Players[0].Deck))
+		b.WriteString("(Such-Regel: „1 ‚X‘-Karte“ sucht NUR Karten mit „X“ im NAMEN/[Archetype]; „erwähnt ‚Y‘“ gilt NUR für Effekte, die Karten suchen, die ‚Y‘ erwähnen!)\n")
 		var order []uint32
 		counts := map[uint32]int{}
 		for _, code := range s.Players[0].Deck {
