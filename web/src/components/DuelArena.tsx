@@ -1954,6 +1954,7 @@ const CoachAdviceView: React.FC<{ text: string }> = ({ text }) => {
             );
           }
           if (low === 'alternative') {
+            if (/^(keine|none|nicht|n\/a|-)/i.test(body)) return null;
             return (
               <div
                 key={idx}
