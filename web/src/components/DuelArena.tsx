@@ -6,6 +6,7 @@ import {
   Crosshair,
   Flag,
   Layers,
+  Loader2,
   Music,
   Pause,
   Play,
@@ -79,9 +80,13 @@ export const DuelArena: React.FC<Props> = ({
     actions: CardActionOpt[];
   } | null>(null);
   const [pileModal, setPileModal] = useState<{ title: string; cards: CardView[] } | null>(null);
-  const [coachHistory, setCoachHistory] = useState<{ q: string; a: string }[]>([]);
+  const [coachHistory, setCoachHistory] = useState<
+    { id: number; time: string; turn: number; q: string; a: string }[]
+  >([]);
   const [coachInput, setCoachInput] = useState('');
   const [coachLoading, setCoachLoading] = useState(false);
+  const [coachPendingQ, setCoachPendingQ] = useState('');
+  const nextCoachIdRef = useRef(1);
   const [rightTab, setRightTab] = useState<'coach' | 'log'>('coach');
   const [mobilePanel, setMobilePanel] = useState<'none' | 'inspector' | 'log'>('none');
   const [fieldSelected, setFieldSelected] = useState<number[]>([]);
@@ -480,24 +485,33 @@ export const DuelArena: React.FC<Props> = ({
 
   const triggerCoach = async (customQuestion = '') => {
     const q = customQuestion.trim();
+    const label =
+      q || (lang === 'de' ? 'Was soll ich jetzt tun?' : 'What should I do right now?');
     setRightTab('coach');
+    setCoachPendingQ(label);
     setCoachLoading(true);
+    const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     try {
       const res = await askCoach(lang, state, q);
-      const label =
-        q || (lang === 'de' ? 'Was soll ich jetzt tun?' : 'What should I do right now?');
       const answer =
         (res.advice || '').trim() ||
         (lang === 'de'
           ? 'Der Coach konnte gerade keine Antwort generieren — bitte nochmal klicken.'
           : 'Coach returned an empty response — please click again.');
-      setCoachHistory((prev) => [{ q: label, a: answer }, ...prev].slice(0, 10));
+      const id = nextCoachIdRef.current++;
+      setCoachHistory((prev) =>
+        [{ id, time: nowTime, turn: state.turn, q: label, a: answer }, ...prev].slice(0, 15),
+      );
       setCoachInput('');
     } catch (e: unknown) {
       const errTxt = e instanceof Error ? e.message : String(e);
+      const id = nextCoachIdRef.current++;
       setCoachHistory((prev) => [
         {
-          q: q || 'KI-Coach',
+          id,
+          time: nowTime,
+          turn: state.turn,
+          q: label,
           a:
             lang === 'de'
               ? `KI-Coach Fehler: ${errTxt}`
@@ -507,6 +521,7 @@ export const DuelArena: React.FC<Props> = ({
       ]);
     } finally {
       setCoachLoading(false);
+      setCoachPendingQ('');
     }
   };
 
@@ -1327,9 +1342,37 @@ export const DuelArena: React.FC<Props> = ({
                 </div>
               </div>
 
-              {/* Coach Responses */}
+              {/* Coach Responses (newest on top with #counter, timestamp, NEU badge + live cooking spinner!) */}
               <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-0.5">
-                {coachHistory.length === 0 ? (
+                {coachLoading && (
+                  <div className="rounded-xl bg-amber-950/45 border border-gold/60 p-3 text-xs space-y-1.5 animate-pulse">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-bold text-gold">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        {lang === 'de' ? 'KI-Coach denkt nach...' : 'AI Coach is cooking...'}
+                      </span>
+                      <span className="text-[10px] font-mono text-amber-300/80">
+                        #{nextCoachIdRef.current}
+                      </span>
+                    </div>
+                    {coachPendingQ && (
+                      <div className="text-[11px] text-slate-300 italic truncate">{coachPendingQ}</div>
+                    )}
+                    <div className="flex items-center gap-1 pt-0.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-gold animate-bounce" />
+                      <span
+                        className="w-1.5 h-1.5 rounded-full bg-cyanfx animate-bounce"
+                        style={{ animationDelay: '150ms' }}
+                      />
+                      <span
+                        className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-bounce"
+                        style={{ animationDelay: '300ms' }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {coachHistory.length === 0 && !coachLoading ? (
                   <div className="rounded-xl bg-abyss/70 border border-borderline p-3 text-xs text-slate-400 leading-relaxed space-y-1.5">
                     <div className="font-bold text-cyan-300">
                       {lang === 'de' ? 'Dein persönlicher Duell-Assistent' : 'Your Personal Duel Coach'}
@@ -1341,25 +1384,47 @@ export const DuelArena: React.FC<Props> = ({
                     </p>
                   </div>
                 ) : (
-                  coachHistory.map((item, idx) => (
-                    <div
-                      key={idx}
-                      className="rounded-xl bg-cyan-950/45 border border-cyan-500/35 p-2.5 text-xs space-y-1.5"
-                    >
-                      <div className="text-[11px] font-bold text-gold">{item.q}</div>
-                      <div className="text-slate-100 whitespace-pre-wrap leading-relaxed">
-                        {item.a.split(/(\*\*[^*]+\*\*)/g).map((seg, si) =>
-                          seg.startsWith('**') && seg.endsWith('**') ? (
-                            <strong key={si} className="text-gold font-bold">
-                              {seg.slice(2, -2)}
-                            </strong>
-                          ) : (
-                            <React.Fragment key={si}>{seg}</React.Fragment>
-                          ),
-                        )}
+                  coachHistory.map((item, idx) => {
+                    const isNewest = idx === 0 && !coachLoading;
+                    return (
+                      <div
+                        key={item.id}
+                        className={`rounded-xl border p-2.5 text-xs space-y-1.5 transition ${
+                          isNewest
+                            ? 'bg-cyan-950/60 border-cyanfx/70 shadow-glow'
+                            : 'bg-cyan-950/25 border-borderline/70 opacity-80'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[10px]">
+                          <div className="flex items-center gap-1.5">
+                            <span className="px-1.5 py-0.2 rounded bg-obsidian border border-borderline font-mono font-bold text-cyanfx">
+                              #{item.id}
+                            </span>
+                            {isNewest && (
+                              <span className="px-1.5 py-0.2 rounded bg-emerald-500/25 border border-emerald-400/50 text-emerald-300 font-black">
+                                {lang === 'de' ? 'NEU' : 'NEW'}
+                              </span>
+                            )}
+                          </div>
+                          <span className="font-mono text-slate-400">
+                            Zug {item.turn} • {item.time}
+                          </span>
+                        </div>
+                        <div className="text-[11px] font-bold text-gold leading-snug">{item.q}</div>
+                        <div className="text-slate-100 whitespace-pre-wrap leading-relaxed">
+                          {item.a.split(/(\*\*[^*]+\*\*)/g).map((seg, si) =>
+                            seg.startsWith('**') && seg.endsWith('**') ? (
+                              <strong key={si} className="text-gold font-bold">
+                                {seg.slice(2, -2)}
+                              </strong>
+                            ) : (
+                              <React.Fragment key={si}>{seg}</React.Fragment>
+                            ),
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
 
