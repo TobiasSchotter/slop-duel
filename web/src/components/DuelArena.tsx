@@ -49,6 +49,8 @@ interface CardActionOpt {
   cmd: string;
   index: number;
   accent: string;
+  code?: number;
+  copies?: number;
 }
 
 export const DuelArena: React.FC<Props> = ({
@@ -68,6 +70,8 @@ export const DuelArena: React.FC<Props> = ({
   const [actionMenu, setActionMenu] = useState<{
     title: string;
     code: number;
+    grid?: boolean;
+    allCards?: CardView[];
     actions: CardActionOpt[];
   } | null>(null);
   const [pileModal, setPileModal] = useState<{ title: string; cards: CardView[] } | null>(null);
@@ -300,6 +304,41 @@ export const DuelArena: React.FC<Props> = ({
     return out;
   }, [prompt, lang]);
 
+  const openPileActions = (
+    title: string,
+    pileActions: { card: PromptCard; cmd: string; label: string }[],
+    allCards: CardView[],
+    accent: string,
+  ) => {
+    // Deduplicate identical card copies + cmd so 3x Utopia shows cleanly as 1 card with ×3 badge!
+    const grouped: CardActionOpt[] = [];
+    const seen = new Map<string, CardActionOpt>();
+    for (const a of pileActions) {
+      const key = `${a.card.code}:${a.cmd}:${a.card.effect_text || ''}`;
+      const existing = seen.get(key);
+      if (existing) {
+        existing.copies = (existing.copies || 1) + 1;
+      } else {
+        const opt: CardActionOpt = {
+          cmd: a.cmd,
+          index: a.card.index,
+          label: `${lang === 'de' ? a.card.name_de : a.card.name_en}`,
+          accent,
+          code: a.card.code,
+          copies: 1,
+        };
+        seen.set(key, opt);
+        grouped.push(opt);
+      }
+    }
+    setActionMenu({
+      title,
+      code: pileActions[0]?.card.code || 0,
+      grid: true,
+      allCards,
+      actions: grouped,
+    });
+  };
   const handleCardClick = (cv: CardView) => {
     if (!cv.hidden && cv.code) {
       setInspectCard({ code: cv.code, live: cv });
@@ -815,16 +854,7 @@ export const DuelArena: React.FC<Props> = ({
                 accent="border-amber-600/70 text-amber-300"
                 onClick={() => {
                   if (gyActions.length > 0) {
-                    setActionMenu({
-                      title: t('graveyard', lang),
-                      code: gyActions[0].card.code,
-                      actions: gyActions.map((a) => ({
-                        cmd: a.cmd,
-                        index: a.card.index,
-                        label: `${lang === 'de' ? a.card.name_de : a.card.name_en} (${a.label})`,
-                        accent: 'bg-emerald-400 text-obsidian',
-                      })),
-                    });
+                    openPileActions(t('graveyard', lang), gyActions, p0.grave, 'bg-emerald-400 text-obsidian');
                   } else {
                     setPileModal({ title: t('graveyard', lang), cards: p0.grave });
                   }
@@ -841,16 +871,7 @@ export const DuelArena: React.FC<Props> = ({
                 accent="border-purple-500/70 text-purple-300"
                 onClick={() => {
                   if (extraDeckActions.length > 0) {
-                    setActionMenu({
-                      title: t('extraDeck', lang),
-                      code: extraDeckActions[0].card.code,
-                      actions: extraDeckActions.map((a) => ({
-                        cmd: a.cmd,
-                        index: a.card.index,
-                        label: `${lang === 'de' ? a.card.name_de : a.card.name_en} (${a.label})`,
-                        accent: 'bg-cyan-400 text-obsidian',
-                      })),
-                    });
+                    openPileActions(t('extraDeck', lang), extraDeckActions, p0.extra, 'bg-cyan-400 text-obsidian');
                   } else {
                     setPileModal({ title: t('extraDeck', lang), cards: p0.extra });
                   }
@@ -897,16 +918,7 @@ export const DuelArena: React.FC<Props> = ({
                 {extraDeckActions.length > 0 && (
                   <button
                     onClick={() =>
-                      setActionMenu({
-                        title: t('extraDeck', lang),
-                        code: extraDeckActions[0].card.code,
-                        actions: extraDeckActions.map((a) => ({
-                          cmd: a.cmd,
-                          index: a.card.index,
-                          label: `${lang === 'de' ? a.card.name_de : a.card.name_en} (${a.label})`,
-                          accent: 'bg-cyan-400 text-obsidian',
-                        })),
-                      })
+                      openPileActions(t('extraDeck', lang), extraDeckActions, p0.extra, 'bg-cyan-400 text-obsidian')
                     }
                     className="px-2 py-0.5 rounded-md bg-purple-500/25 border border-purple-400 text-purple-200 text-[11px] font-bold playable-glow flex items-center gap-1"
                   >
@@ -1198,46 +1210,110 @@ export const DuelArena: React.FC<Props> = ({
         </aside>
       </div>
 
-      {/* Card Action Menu Popup */}
+      {/* Card Action Menu Popup (Visual Card Grid for Extra Deck / GY, compact action list for single card) */}
       {actionMenu && (
         <div
-          className="fixed inset-0 z-30 bg-black/50 flex items-center justify-center p-4"
+          className="fixed inset-0 z-30 bg-black/55 flex items-center justify-center p-4"
           onClick={() => setActionMenu(null)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-2xl bg-panel border border-gold/50 p-4 space-y-3 shadow-2xl"
+            className={`w-full ${actionMenu.grid ? 'max-w-2xl' : 'max-w-sm'} max-h-[82vh] flex flex-col rounded-2xl bg-panel border border-gold/50 p-4 space-y-3 shadow-2xl overflow-hidden`}
           >
-            <div className="flex items-center gap-3">
-              {actionMenu.code > 0 && (
+            <div className="flex items-center gap-3 shrink-0">
+              {!actionMenu.grid && actionMenu.code > 0 && (
                 <img src={cardArtUrl(actionMenu.code, 'small')} alt="" className="w-12 h-16 rounded object-cover" />
               )}
               <div className="flex-1 min-w-0">
                 <div className="font-bold text-white text-sm truncate">{actionMenu.title}</div>
                 <div className="text-xs text-slate-400">
-                  {lang === 'de' ? 'Wähle eine Aktion:' : 'Choose an action:'}
+                  {actionMenu.grid
+                    ? lang === 'de'
+                      ? 'Fahre über eine Karte für Details links — klicke zum Spezialbeschwören / Aktivieren:'
+                      : 'Hover any card to inspect details on the left — click to Summon / Activate:'
+                    : lang === 'de'
+                      ? 'Wähle eine Aktion:'
+                      : 'Choose an action:'}
                 </div>
               </div>
               <button onClick={() => setActionMenu(null)} className="text-slate-400 hover:text-white">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="space-y-2">
-              {actionMenu.actions.map((a, idx) => (
-                <button
-                  key={idx}
-                  onClick={() => {
-                    setActionMenu(null);
-                    onAction({ cmd: a.cmd, index: a.index });
-                  }}
-                  className={`w-full py-2.5 px-3 rounded-xl font-bold text-xs transition hover:brightness-110 flex items-center justify-between gap-2 ${a.accent}`}
-                >
-                  <kbd className="px-1.5 py-0.5 rounded bg-black/20 text-[10px] font-mono">{idx + 1}</kbd>
-                  <span className="flex-1 text-center">{a.label}</span>
-                  <span className="w-4" />
-                </button>
-              ))}
-            </div>
+
+            {actionMenu.grid ? (
+              <div className="overflow-y-auto space-y-3 pr-1">
+                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+                  {actionMenu.actions.map((a, idx) => (
+                    <button
+                      key={idx}
+                      onMouseEnter={() => a.code && setInspectCard({ code: a.code })}
+                      onClick={() => {
+                        setActionMenu(null);
+                        onAction({ cmd: a.cmd, index: a.index });
+                      }}
+                      className="group relative rounded-xl bg-abyss hover:bg-cyan-950/60 border border-cyan-500/60 hover:border-gold p-1.5 text-left transition flex flex-col gap-1"
+                    >
+                      <div className="relative aspect-[59/86] rounded-lg overflow-hidden bg-slate-900">
+                        {a.code ? (
+                          <img src={cardArtUrl(a.code, 'small')} alt="" className="w-full h-full object-cover" />
+                        ) : null}
+                        <kbd className="absolute top-1 left-1 px-1.5 py-0.2 rounded bg-obsidian/90 border border-cyanfx/70 text-[10px] font-mono font-bold text-cyanfx">
+                          {idx + 1}
+                        </kbd>
+                        {(a.copies || 1) > 1 && (
+                          <span className="absolute top-1 right-1 px-1.5 py-0.2 rounded bg-gold text-obsidian text-[10px] font-black">
+                            ×{a.copies}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] font-bold text-white leading-tight line-clamp-2">
+                        {a.label}
+                      </div>
+                      <div className="text-[10px] font-bold text-cyanfx">
+                        {a.cmd === 'spsummon' ? t('spsummon', lang) : t('activate', lang)}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+
+                {/* Also allow viewing remaining non-playable cards in the Extra Deck / GY */}
+                {actionMenu.allCards && actionMenu.allCards.length > 0 && (
+                  <div className="pt-2 border-t border-borderline/70 flex justify-end">
+                    <button
+                      onClick={() => {
+                        const cards = actionMenu.allCards || [];
+                        const title = actionMenu.title;
+                        setActionMenu(null);
+                        setPileModal({ title, cards });
+                      }}
+                      className="text-xs text-slate-400 hover:text-gold underline"
+                    >
+                      {lang === 'de'
+                        ? `Alle ${actionMenu.allCards.length} Karten im ${actionMenu.title} ansehen`
+                        : `View all ${actionMenu.allCards.length} cards in ${actionMenu.title}`}
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {actionMenu.actions.map((a, idx) => (
+                  <button
+                    key={idx}
+                    onClick={() => {
+                      setActionMenu(null);
+                      onAction({ cmd: a.cmd, index: a.index });
+                    }}
+                    className={`w-full py-2.5 px-3 rounded-xl font-bold text-xs transition hover:brightness-110 flex items-center justify-between gap-2 ${a.accent}`}
+                  >
+                    <kbd className="px-1.5 py-0.5 rounded bg-black/20 text-[10px] font-mono">{idx + 1}</kbd>
+                    <span className="flex-1 text-center">{a.label}</span>
+                    <span className="w-4" />
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

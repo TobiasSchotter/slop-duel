@@ -13,71 +13,6 @@ interface Props {
   onOpenRules?: () => void;
 }
 
-function cardFrameStyle(type: number): { outer: string; header: string; badge: string } {
-  if (type & TYPE.SPELL) {
-    return {
-      outer: 'from-teal-900 via-emerald-950 to-teal-950 border-teal-500/70',
-      header: 'bg-teal-950/90 border-teal-500/40',
-      badge: 'bg-teal-500/25 text-teal-200 border-teal-400/50',
-    };
-  }
-  if (type & TYPE.TRAP) {
-    return {
-      outer: 'from-fuchsia-950 via-pink-950 to-purple-950 border-pink-500/70',
-      header: 'bg-fuchsia-950/90 border-pink-500/40',
-      badge: 'bg-pink-500/25 text-pink-200 border-pink-400/50',
-    };
-  }
-  if (type & TYPE.LINK) {
-    return {
-      outer: 'from-blue-950 via-indigo-950 to-slate-950 border-blue-500/80',
-      header: 'bg-blue-950/90 border-blue-400/40',
-      badge: 'bg-blue-500/25 text-blue-200 border-blue-400/50',
-    };
-  }
-  if (type & TYPE.XYZ) {
-    return {
-      outer: 'from-zinc-900 via-neutral-950 to-black border-amber-500/70',
-      header: 'bg-black/80 border-amber-500/40',
-      badge: 'bg-amber-500/20 text-amber-200 border-amber-400/50',
-    };
-  }
-  if (type & TYPE.SYNCHRO) {
-    return {
-      outer: 'from-slate-200/25 via-slate-800 to-slate-900 border-slate-300/70',
-      header: 'bg-slate-900/90 border-slate-300/40',
-      badge: 'bg-slate-200/20 text-slate-100 border-slate-300/50',
-    };
-  }
-  if (type & TYPE.FUSION) {
-    return {
-      outer: 'from-purple-900 via-violet-950 to-slate-950 border-purple-400/70',
-      header: 'bg-purple-950/90 border-purple-400/40',
-      badge: 'bg-purple-500/25 text-purple-200 border-purple-400/50',
-    };
-  }
-  if (type & TYPE.RITUAL) {
-    return {
-      outer: 'from-sky-900 via-blue-950 to-slate-950 border-sky-400/70',
-      header: 'bg-sky-950/90 border-sky-400/40',
-      badge: 'bg-sky-500/25 text-sky-200 border-sky-400/50',
-    };
-  }
-  if (type & TYPE.NORMAL) {
-    return {
-      outer: 'from-amber-700/70 via-yellow-950 to-amber-950 border-amber-400/70',
-      header: 'bg-amber-950/90 border-amber-400/40',
-      badge: 'bg-amber-500/25 text-amber-200 border-amber-400/50',
-    };
-  }
-  // Effect Monster (classic warm orange/brown frame)
-  return {
-    outer: 'from-orange-900/80 via-amber-950 to-stone-950 border-orange-500/70',
-    header: 'bg-stone-950/85 border-orange-500/40',
-    badge: 'bg-orange-500/25 text-orange-200 border-orange-400/50',
-  };
-}
-
 export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginnerHelp, onOpenRules }) => {
   const [meta, setMeta] = useState<CardMeta | null>(null);
   const [activeTerm, setActiveTerm] = useState<GlossaryTerm | null>(null);
@@ -126,94 +61,93 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
   const isLink = (meta.type & TYPE.LINK) !== 0;
   const isXyz = (meta.type & TYPE.XYZ) !== 0;
   const isPendulum = (meta.type & TYPE.PENDULUM) !== 0;
-  const frame = cardFrameStyle(meta.type);
 
   const atk = liveCard && liveCard.code === meta.id && liveCard.attack !== undefined ? liveCard.attack : meta.atk;
   const def = liveCard && liveCard.code === meta.id && liveCard.defense !== undefined ? liveCard.defense : meta.def;
   const segments = beginnerHelp ? tokenizePSCT(desc, lang) : [{ text: desc }];
 
   return (
-    <div className="flex flex-col h-full overflow-y-auto p-2.5 gap-2.5 text-sm">
-      {/* Native Localized Yu-Gi-Oh! Card Frame using pure 624x624 cropped artwork (zero mixed-language frame text!) */}
-      <div
-        className={`rounded-xl bg-gradient-to-b ${frame.outer} border-2 p-2 shadow-xl space-y-1.5`}
-      >
-        {/* Localized Card Title Header */}
-        <div className={`rounded-lg border px-2 py-1 flex items-center justify-between gap-1.5 ${frame.header}`}>
-          <span className="font-extrabold text-[13px] text-white leading-tight break-words">
-            {name}
-          </span>
-          {isMonster && meta.attribute > 0 && (
-            <span className={`px-1.5 py-0.5 rounded border text-[9px] font-black shrink-0 ${frame.badge}`}>
-              {attrLabel(meta.attribute, lang)}
-            </span>
-          )}
-        </div>
-
-        {/* Level / Rank / Link / Type Strip */}
-        <div className="flex items-center justify-between gap-1 px-0.5 text-[10px]">
-          <span className="text-slate-200 font-semibold truncate">{cardTypeLabel(meta.type, lang)}</span>
-          {isMonster && (
-            <span className="font-bold text-amber-300 shrink-0">
-              {isLink
-                ? `LINK-${meta.level}`
-                : isXyz
-                  ? `${lang === 'de' ? 'Rang' : 'Rank'} ${meta.level}`
-                  : `★ ${meta.level}`}
-            </span>
-          )}
-        </div>
-
-        {/* Clean Text-Free HD Cropped Illustration (click to zoom!) */}
+    <div className="flex flex-col h-full overflow-y-auto p-3 gap-3 text-sm">
+      {/* Compact side-by-side full card scan (click to zoom!) + German metadata so long text fits without scrolling */}
+      <div className="flex gap-3 items-start">
         <button
           type="button"
           onClick={() => setZoomOpen(true)}
-          className="group relative w-full aspect-square rounded-lg overflow-hidden border border-black/60 shadow-inner bg-slate-950 block"
+          className="group relative w-28 sm:w-32 shrink-0 rounded-lg overflow-hidden border border-borderline hover:border-gold shadow-lg bg-slate-900 transition"
           title={lang === 'de' ? 'Klicken zum Vergrößern' : 'Click to zoom'}
         >
           <img
-            src={cardArtUrl(meta.id, 'cropped')}
+            src={cardArtUrl(meta.id, 'full')}
             alt={name}
-            className="w-full h-full object-cover block"
+            className="w-full aspect-[59/86] object-cover block"
             loading="lazy"
           />
-          <span className="opacity-0 group-hover:opacity-100 absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-obsidian/85 text-[10px] text-gold font-bold transition">
+          <span className="opacity-0 group-hover:opacity-100 absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-obsidian/85 text-[9px] text-gold font-bold transition">
             Zoom
           </span>
         </button>
 
-        {/* ATK / DEF / Pendulum / Archetype Footer inside the card */}
-        <div className="flex flex-wrap items-center justify-between gap-1 px-1 pt-0.5 text-[11px]">
-          {isMonster ? (
-            <div className="flex gap-2.5 font-mono font-black">
-              <span className="text-rose-200">
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="font-bold text-base text-gold leading-tight break-words">{name}</div>
+          {subName && <div className="text-[11px] text-slate-400 truncate">{subName}</div>}
+          <div className="inline-block text-[11px] px-2 py-0.5 rounded bg-slate-800/90 border border-borderline text-cyanfx">
+            {cardTypeLabel(meta.type, lang)}
+          </div>
+          {isMonster && (
+            <div className="flex flex-wrap gap-1.5 text-xs pt-1">
+              {meta.attribute > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200 font-medium">
+                  {attrLabel(meta.attribute, lang)}
+                </span>
+              )}
+              {isLink ? (
+                <span className="px-1.5 py-0.5 rounded bg-blue-950/90 text-blue-300 border border-blue-700/50 font-semibold">
+                  LINK-{meta.level}
+                </span>
+              ) : isXyz ? (
+                <span className="px-1.5 py-0.5 rounded bg-slate-900 text-amber-300 border border-amber-600/40 font-semibold">
+                  {lang === 'de' ? 'Rang' : 'Rank'} {meta.level}
+                </span>
+              ) : (
+                <span className="px-1.5 py-0.5 rounded bg-amber-950/60 text-amber-300 border border-amber-700/40 font-semibold">
+                  ★ {meta.level}
+                </span>
+              )}
+              {isPendulum && (
+                <span className="px-1.5 py-0.5 rounded bg-emerald-950/70 text-emerald-300 border border-emerald-700/40 font-semibold">
+                  Pendel {meta.lscale}/{meta.rscale}
+                </span>
+              )}
+            </div>
+          )}
+          {isMonster && (
+            <div className="flex gap-3 text-xs font-mono pt-1">
+              <span className="text-rose-300 font-bold">
                 ATK {atk < 0 ? '?' : atk}
                 {liveCard && liveCard.base_attack !== undefined && liveCard.attack !== liveCard.base_attack && (
-                  <span className="text-[9px] text-slate-300 ml-0.5">({liveCard.base_attack})</span>
+                  <span className="text-[10px] text-slate-400 ml-1">({liveCard.base_attack})</span>
                 )}
               </span>
-              {!isLink && <span className="text-sky-200">DEF {def < 0 ? '?' : def}</span>}
+              {!isLink && (
+                <span className="text-sky-300 font-bold">DEF {def < 0 ? '?' : def}</span>
+              )}
             </div>
-          ) : (
-            <span className="text-[10px] text-slate-300">{meta.archetype || ''}</span>
           )}
-          <div className="flex items-center gap-1.5 text-[10px]">
-            {isPendulum && (
-              <span className="px-1.5 py-0.2 rounded bg-emerald-950/90 text-emerald-300 border border-emerald-500/50 font-bold">
-                Pendel {meta.lscale}/{meta.rscale}
-              </span>
-            )}
-            {liveCard?.overlays && liveCard.overlays.length > 0 && (
-              <span className="px-1.5 py-0.2 rounded bg-amber-500/25 text-amber-200 font-bold">
-                Xyz ×{liveCard.overlays.length}
-              </span>
-            )}
-          </div>
+          {meta.archetype && (
+            <div className="text-[11px] text-slate-400">
+              {lang === 'de' ? 'Thema' : 'Archetype'}: <span className="text-slate-200">{meta.archetype}</span>
+            </div>
+          )}
+          {liveCard?.overlays && liveCard.overlays.length > 0 && (
+            <div className="text-[11px] text-amber-300">
+              Xyz-Material: {liveCard.overlays.length}
+            </div>
+          )}
         </div>
       </div>
 
       {/* Effect Text with interactive PSCT keyword chips */}
-      <div className="rounded-xl bg-abyss/95 border border-borderline p-3 leading-relaxed text-[13px] text-slate-100 whitespace-pre-wrap">
+      <div className="rounded-xl bg-abyss/90 border border-borderline p-3 leading-relaxed text-[13px] text-slate-200 whitespace-pre-wrap">
         {segments.map((seg, i) =>
           seg.term ? (
             <button
@@ -261,40 +195,17 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
         </div>
       )}
 
-      {subName && (
-        <div className="text-[10px] text-slate-500 text-center">
-          EN: {subName} {meta.archetype ? `• ${meta.archetype}` : ''}
-        </div>
-      )}
-
-      {/* Full-size HD artwork zoom lightbox */}
+      {/* Full-size card zoom lightbox */}
       {zoomOpen && (
         <div
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setZoomOpen(false)}
         >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className={`max-w-md w-full rounded-2xl bg-gradient-to-b ${frame.outer} border-2 p-4 shadow-2xl space-y-3`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="font-black text-lg text-white">{name}</span>
-              <button
-                onClick={() => setZoomOpen(false)}
-                className="px-2 py-0.5 rounded bg-obsidian/70 text-slate-300 hover:text-white text-xs"
-              >
-                ✕
-              </button>
-            </div>
-            <img
-              src={cardArtUrl(meta.id, 'cropped')}
-              alt={name}
-              className="w-full aspect-square rounded-xl object-cover border border-black/60"
-            />
-            <p className="text-xs text-slate-100 bg-obsidian/80 rounded-xl p-3 leading-relaxed max-h-40 overflow-y-auto whitespace-pre-wrap">
-              {desc}
-            </p>
-          </div>
+          <img
+            src={cardArtUrl(meta.id, 'full')}
+            alt={name}
+            className="max-h-[88vh] max-w-[90vw] rounded-2xl border-2 border-gold/60 shadow-2xl"
+          />
         </div>
       )}
     </div>
