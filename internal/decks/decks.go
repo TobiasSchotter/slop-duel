@@ -43,7 +43,7 @@ func buildList(parts ...[]uint32) []uint32 {
 	return out
 }
 
-// CuratedDecks returns the 16 pre-built Starter, Iconic, and Competitive Meta decks.
+// CuratedDecks returns the 22 pre-built Starter, Iconic, and Competitive Meta decks.
 func CuratedDecks() []Deck {
 	return []Deck{
 		// ==================== ANFÄNGER / STARTER ====================
@@ -437,45 +437,122 @@ func CuratedDecks() []Deck {
 		// ==================== COMPETITIVE META ====================
 		{
 			ID:          "meta-toon-ycs2026",
-			NameDE:      "Toon Meta (Top 4 YCS Santiago 2026)",
-			NameEN:      "Toon Meta (Top 4 YCS Santiago 2026)",
+			NameDE:      "Toon Meta (Giuseppe Mincione)",
+			NameEN:      "Toon Meta (Giuseppe Mincione)",
 			Category:    "meta",
 			Difficulty:  "profi",
-			DescDE:      "Originale Top-4-Turnierliste von Leonardo Bittencourt (YCS Santiago 2026): Moderne Toon-Engine mit Antimimikry, Perfekte Toon-Welt, Mulcharmy Fuwalos & Dominus Impulse.",
-			DescEN:      "Exact Top 4 YCS Santiago 2026 list by Leonardo Bittencourt: modern Toon engine with Antimimikry, Perfect Toon World, Mulcharmy Fuwalos & Dominus Impulse.",
+			DescDE:      "Aktuelle Turnierliste von Giuseppe Mincione: Perfekte Toon-Welt, Lustiges finsteres Kaninchen, Animimikatze, Regenbogenbrücke Bifröst, Blauäugiger ultimativer Toon-Drache, Unterweltlerschmied & Dominus-Impuls.",
+			DescEN:      "Competitive Toon list by Giuseppe Mincione: Perfect Toon World, Funny Dark Rabbit, Comic Cat, Rainbow Bridge Bifrost, Blue-Eyes Toon Ultimate Dragon, Fiendsmith & Dominus Impulse.",
 			CoverCardID: 7293697,
 			Main: []uint32{
-				72921536, 72921536, 72921536,
-				45536531, 45536531, 45536531,
-				8915275,
-				34314989, 34314989,
-				14558127, 14558127, 14558127,
-				59438930, 59438930, 59438930,
-				42141493, 42141493, 42141493,
-				97268402, 97268402, 97268402,
-				94145021,
-				7293697, 7293697, 7293697,
-				91500017,
-				89997728,
-				32236916, 32236916,
-				2295440,
-				33907039,
-				73628505,
-				84211599,
-				34298391,
-				53094821,
-				40366667, 40366667, 40366667,
-				10045474, 10045474, 10045474,
+				45536531, 45536531, 45536531, // Lustiges finsteres Kaninchen
+				72921536, 72921536, 72921536, // Animimikatze
+				8915275,                      // Böse Box
+				53183600,                     // Blauäugiger Toon-Drache
+				34314989, 34314989,           // Dunkeläugiger gesichtsloser Illusionist
+				14558127, 14558127, 14558127, // Aschenblüte & Freudiger Frühling
+				59438930, 59438930, 59438930, // Geisteroger und Schneehase
+				97268402, 97268402, 97268402, // Effektverschleierin
+				94145021,                     // Kauz & Schlossvogel
+				7293697, 7293697, 7293697,    // Perfekte Toon-Welt
+				91500017,                     // Toon-Lesezeichen
+				89997728,                     // Toon-Inhaltsverzeichnis
+				32236916, 32236916, 32236916, // Regenbogenbrücke Bifröst
+				73628505,                     // Landformen
+				84211599,                     // Topf des Wohlstands
+				34298391,                     // Gedankenlesen
+				53094821,                     // Toon-Schrecken
+				40366667, 40366667, 40366667, // Dominus-Impuls
+				14883228, 14883228, 14883228, // Taifun
+				10045474, 10045474,           // Unendliche Unbeständigkeit
 			},
 			Extra: []uint32{
-				69601012, 22850702, 93483212, 78693036, 15185344,
-				46772449, 90091224, 76504386, 91279700, 77675029,
-				90448279, 23656668, 49867899, 29301450, 8264361,
+				71808988, // Blauäugiger ultimativer Toon-Drache
+				93860227, // Nekrorüst-Prinzessin
+				69601012, // Berfomet der mythische König der Phantomungeheuer
+				82135803, // Desirae des Unterweltlerschmieds
+				22850702, // Chaosengel
+				93483212, // Odin, Vater der Asen
+				60465049, // Psi-Endbestrafer
+				46772449, // Übelschar-Exzitonenritter
+				6983839,  // Tornadodrache
+				90091224, // Finsterer Rebellions-Xyz-Drache, vier himmlische Drachen
+				91279700, // Übelschar-Ophion
+				2463794,  // Requiem des Unterweltlerschmieds
+				49867899, // Sequenz des Unterweltlerschmieds
+				29301450, // S:P Kleine Ritterin
+				4731783,  // A Bao A Qu, der lichtlose Schatten
 			},
 			Side: []uint32{
-				84478195, 84192580, 84192580, 27204311, 27204311,
-				67750322, 67750322, 66236707, 66236707, 66236707,
-				15800838, 15800838, 15800838, 14883228, 14883228,
+				60764609, 60764609,
+				97651498,
+				98567237, 98567237,
+				53765052,
+				78783557, 78783557, 78783557,
+				42141493, 42141493,
+				84192580, 84192580,
+				67750322, 67750322,
+			},
+		},
+		{
+			ID:          "meta-elfnote-ars-magna",
+			NameDE:      "Elfnote Ars Magna (Julián Jiménez)",
+			NameEN:      "Elfnote Ars Magna (Julián Jiménez)",
+			Category:    "meta",
+			Difficulty:  "profi",
+			DescDE:      "Turnierliste von Julián Jiménez: Kombiniert die Elfnote-Synchro-Engine (Lucina, Regina, Seraphim Strelitzia) mit Medius der Reine, Machtpatron & Ars Magna.",
+			DescEN:      "Competitive list by Julián Jiménez: combines the Elfnote Synchro engine (Lucina, Regina, Seraphim Strelitzia) with Medius the Pure, Power Patron & Ars Magna.",
+			CoverCardID: 42302563,
+			Main: []uint32{
+				13597785, 13597785, 13597785, // Elfnote Lucina
+				56651978, 56651978, 56651978, // Elfnote Regina
+				85976588,                     // Elfnote Fortuna
+				12375297, 12375297,           // Elfnote Machtpatron
+				10266279,                     // Junoldo der Schattengeist-Machtpatron
+				70488851,                     // Vidolium der instabile Machtpatron der Einheit
+				97556336, 97556336,           // Medius der Reine
+				90875418,                     // Theorealisierter Medius
+				36270527, 36270527, 36270527, // Ars Magna des Endlichen und des Unendlichen
+				62368221,                     // Ars Magna des Verderbens und der Reinigung
+				99753860,                     // Ars Magna der Teilung und der Vereinigung
+				14558127, 14558127, 14558127, // Aschenblüte & Freudiger Frühling
+				59438930, 59438930, 59438930, // Geisteroger und Schneehase
+				42141493, 42141493, 42141493, // Mulreizendes Fuwalos
+				97268402, 97268402, 97268402, // Effektverschleierin
+				67750322, 67750322,           // Schädelmeister
+				94145021,                     // Kauz & Schlossvogel
+				25661743,                     // Gesperrtes Machtpatron-Portal - Terminus
+				48739627,                     // Theorealisieren
+				36709484,                     // Theorealisieren der vergangenen Ruhe
+				37279096, 37279096,           // Ars Magna „Citrinitas“
+				24092792,                     // Elfnoten: Rhapsodie des Wahnsinns
+				10045474, 10045474,           // Unendliche Unbeständigkeit
+			},
+			Extra: []uint32{
+				27184601, // Kunstmagus Diactorus
+				42302563, // Elfnote Seraphim Strelitzia
+				5559570,  // Elfnote Junistolz
+				37706769, // Vollstrecker der Unterwelt - Pluto
+				87837090, // Kuibelt der Klingendrache
+				87188910, // Gefräßiger Krokodrache Archethys
+				22850702, // Chaosengel
+				60465049, // Psi-Endbestrafer
+				35103106, // Evolzar Lars
+				8165596,  // Nummer 90: Galaxieaugen-Photonenherr
+				31822037, // Reinigungs-Machtpatron
+				4063756,  // Mediclius der außergewöhnliche Machtpatron
+				29301450, // S:P Kleine Ritterin
+				8264361,  // Dharc, der finstere Zauberer in düster
+			},
+			Side: []uint32{
+				12375297,
+				70488851,
+				67750322,
+				10045474,
+				84192580, 84192580, 84192580,
+				78783557, 78783557, 78783557,
+				27204311, 27204311,
+				14883228, 14883228, 14883228,
 			},
 		},
 		{

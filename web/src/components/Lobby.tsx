@@ -30,7 +30,7 @@ export const Lobby: React.FC<Props> = ({
   onStart,
   totalCards,
 }) => {
-  const [playerDeckId, setPlayerDeckId] = useState(decks[0]?.id || 'starter-classic');
+  const [playerDeckId, setPlayerDeckId] = useState('meta-toon-ycs2026');
   const [botDeckId, setBotDeckId] = useState('iconic-blue-eyes');
   const [difficulty, setDifficulty] = useState<DuelLaunchConfig['difficulty']>('normal');
   const [format, setFormat] = useState<DuelLaunchConfig['format']>('mr5');
