@@ -273,42 +273,42 @@ func (s *Session) pumpReplayLocked() bool {
 	return s.pumpInternalLocked(false)
 }
 
-// isPureChainNegate reports whether a card is strictly a negate/counter response meant for opponent's chain links
-// (so Chain: AUTO won't ask you to negate your own Spell with Ash Blossom / Toon Terror / Solemn,
-// while NEVER suppressing beneficial self-chains like Lady Labrynth, Dracotail Gulamel, or Forbidden Droplet!).
-func (s *Session) isPureChainNegate(code uint32) bool {
-	if s.cat == nil || code == 0 {
-		return false
-	}
-	// Known pure chain-counter handtraps/negates
+// wantsSelfChain lists the rare cards that specifically benefit from chaining onto YOUR OWN Chain Link 1
+// (e.g. Lady Labrynth chaining to your own Normal Trap, Dracotail Gulamel chaining to your own Dracotail,
+// Forbidden Droplet sending your own Spell as free cost). Everything else (Imperm, Ghost Ogre, Ash,
+// Böse Box, Book of Moon, Dominus Impulse, etc.) is auto-passed on own CL1 in Chain: AUTO!
+func wantsSelfChain(code uint32) bool {
 	switch code {
-	case 14558127, // Ash Blossom & Joyous Spring
-		59438930, // Ghost Ogre & Snow Rabbit
-		73642296, // Ghost Belle & Haunted Mansion
-		41420027, // Solemn Judgment
-		40605147, // Solemn Strike
-		84749824, // Solemn Warning
-		48739166, // Dominus Impulse / similar negates
-		97045737, // Dominus Impulse
-		64881644, // Toon Terror
-		87460579, // Baronne de Fleur (negate)
-		37818794: // Red-Eyes Dark Dragoon (negate)
-		return true
-	}
-	m, ok := s.cat.Get(code)
-	if !ok {
-		return false
-	}
-	// Counter Traps almost exclusively negate opponent activations
-	if m.Type&ocgcore.TypeCounter != 0 {
+	case 81497285, // Lady Labrynth of the Silver Castle
+		79755671, // Dracotail Gulamel
+		24299458: // Forbidden Droplet
 		return true
 	}
 	return false
 }
 
-// shouldAutoPassChain implements smart, Master-Duel-like Chain: AUTO filtering without blocking
-// legitimate Handtraps (Maxx "C", Lancea, Shifter, Ash, Fuwalos), Battle/End Phase Quick-Plays
-// (Tenpai, Sky Striker, HERO, Branded), or beneficial self-chains (Lady Labrynth, Dracotail Gulamel, Droplet).
+// wantsOwnBattleOrEndWindow lists combo Quick-Plays/Quick Effects that genuinely need own-turn
+// Battle Start / Battle End / End Phase timing windows (Tenpai, Sky Striker Raye, Mask Change, Branded in Red).
+func wantsOwnBattleOrEndWindow(code uint32) bool {
+	switch code {
+	case 39931513, // Tenpai Dragon Paidra
+		91810826, // Tenpai Dragon Chundra
+		65326118, // Tenpai Dragon Fadra
+		66730191, // Sangen Kaimen
+		82570174, // Sangenpai Bident Dragion
+		18969888, // Sangenpai Transcendent Dragion
+		26077387, // Sky Striker Ace - Raye
+		21143940, // Mask Change
+		82738008: // Branded in Red
+		return true
+	}
+	return false
+}
+
+// shouldAutoPassChain implements crisp, Master-Duel-like Chain: AUTO filtering:
+// - Never nags to self-chain onto your own cards (except true self-chainers like Lady Labrynth / Gulamel / Droplet)
+// - Never spams 5x passive popups during your own turn/Battle Phase (since you already have IdleCmd/BattleCmd priority!)
+// - Always prompts on EVERY response to a Bot activation, EVERY trigger (SpeCount > 0), and Opponent Standby Handtraps!
 func (s *Session) shouldAutoPassChain(p *Prompt) bool {
 	if s.cfg.BotControlsBoth || p.Player != 0 || p.Kind != "chain" || p.Forced {
 		return false
@@ -320,30 +320,32 @@ func (s *Session) shouldAutoPassChain(p *Prompt) bool {
 		return false
 	}
 
-	// 1. Own card is currently top of Chain: ONLY auto-pass if EVERY activatable card is a pure
-	//    chain-negate (so you aren't nagged to Ash/Solemn/Toon Terror your own card),
-	//    while allowing Lady Labrynth, Dracotail Gulamel, Forbidden Droplet, etc.!
+	// 1. Own card is currently top of Chain: auto-pass unless a true self-chain combo card is activatable.
 	if len(s.chain) > 0 && s.chain[len(s.chain)-1].Controller == 0 {
-		allNegates := len(p.Activates) > 0
 		for _, act := range p.Activates {
-			if !s.isPureChainNegate(act.Code) {
-				allNegates = false
-				break
+			if wantsSelfChain(act.Code) {
+				return false
 			}
 		}
-		return allNegates
+		return true
 	}
 
 	// 2. Own turn, empty chain, passive (non-trigger) window:
-	//    Keep Battle Phase & End Phase windows open (Tenpai / Sky Striker / Mask Change / Branded in Red),
-	//    only auto-pass passive Draw/Standby/MP1/MP2 checks (in MP1/MP2 you immediately return to IdleCmd anyway!).
+	//    You already have full IdleCmd / BattleCmd control on your own turn — auto-pass passive phase/step
+	//    checks unless a dedicated Battle/End-Phase combo card (Tenpai, Raye, Mask Change, Branded in Red) is ready!
 	if len(s.chain) == 0 && p.SpeCount == 0 && s.turnPlayer == 0 {
-		switch s.phase {
-		case ocgcore.PhaseDraw, ocgcore.PhaseStandby, ocgcore.PhaseMain1, ocgcore.PhaseMain2:
-			return true
-		default:
-			return false
+		inBattleOrEnd := s.phase == ocgcore.PhaseBattleStart ||
+			s.phase == ocgcore.PhaseBattleStep ||
+			s.phase == ocgcore.PhaseBattle ||
+			s.phase == ocgcore.PhaseEnd
+		if inBattleOrEnd {
+			for _, act := range p.Activates {
+				if wantsOwnBattleOrEndWindow(act.Code) {
+					return false
+				}
+			}
 		}
+		return true
 	}
 
 	// 3. Opponent's turn, empty chain, passive window:
