@@ -62,6 +62,101 @@ export const PromptModal: React.FC<Props> = ({ prompt, state, lang, onInspect, o
     }
   }, [prompt]);
 
+  // Keyboard shortcuts for fast, intuitive popup decisions (disabled while typing in inputs!)
+  useEffect(() => {
+    if (
+      prompt.kind === 'idle' ||
+      prompt.kind === 'battle' ||
+      prompt.player !== 0 ||
+      isFieldTargetPrompt(prompt) ||
+      (prompt.kind === 'chain' && (!prompt.activates || prompt.activates.length === 0))
+    ) {
+      return;
+    }
+
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      const k = e.key.toLowerCase();
+
+      // Peek board toggle: V
+      if (k === 'v') {
+        e.preventDefault();
+        setPeeking((p) => !p);
+        return;
+      }
+
+      // Cancel / Decline / Pass: Escape or N
+      if (k === 'escape' || k === 'n') {
+        e.preventDefault();
+        if (prompt.kind === 'yesno' || prompt.kind === 'effectyn') {
+          onSubmit({ yes: false });
+        } else if (prompt.cancelable) {
+          onSubmit({ cancel: true });
+        } else if (prompt.finishable && prompt.kind === 'unselect') {
+          onSubmit({ finish: true });
+        } else if (state.can_undo) {
+          onUndo();
+        }
+        return;
+      }
+
+      // Confirm / Accept: Enter or Y or J (Ja!)
+      if (k === 'enter' || k === 'y' || k === 'j') {
+        e.preventDefault();
+        if (prompt.kind === 'yesno' || prompt.kind === 'effectyn') {
+          onSubmit({ yes: true });
+        } else if (prompt.kind === 'chain' && prompt.activates && prompt.activates.length === 1) {
+          onSubmit({ index: prompt.activates[0].index });
+        } else if (prompt.kind === 'option' && prompt.options && prompt.options.length === 1) {
+          onSubmit({ index: prompt.options[0].index });
+        } else if (
+          (prompt.kind === 'card' || prompt.kind === 'tribute' || prompt.kind === 'sum') &&
+          selected.length >= (prompt.min || 1)
+        ) {
+          onSubmit({ indices: selected });
+        } else if (prompt.kind === 'unselect' && prompt.finishable) {
+          onSubmit({ finish: true });
+        } else if (prompt.kind === 'sort') {
+          onSubmit({ cancel: true });
+        } else if (prompt.kind === 'position' && prompt.positions) {
+          if (prompt.positions & POS.FACEUP_ATTACK) onSubmit({ position: POS.FACEUP_ATTACK });
+          else if (prompt.positions & POS.FACEUP_DEFENSE) onSubmit({ position: POS.FACEUP_DEFENSE });
+          else if (prompt.positions & POS.FACEDOWN_DEFENSE) onSubmit({ position: POS.FACEDOWN_DEFENSE });
+        }
+        return;
+      }
+
+      // Number keys 1..9 pick options / chain cards / positions directly!
+      if (k >= '1' && k <= '9') {
+        const idx = Number(k) - 1;
+        if (prompt.kind === 'chain' && prompt.activates && prompt.activates[idx]) {
+          e.preventDefault();
+          onSubmit({ index: prompt.activates[idx].index });
+        } else if (prompt.kind === 'option' && prompt.options && prompt.options[idx]) {
+          e.preventDefault();
+          onSubmit({ index: prompt.options[idx].index });
+        } else if (prompt.kind === 'position' && prompt.positions) {
+          const avail = [POS.FACEUP_ATTACK, POS.FACEUP_DEFENSE, POS.FACEDOWN_DEFENSE].filter(
+            (bit) => (prompt.positions! & bit) !== 0,
+          );
+          if (avail[idx] !== undefined) {
+            e.preventDefault();
+            onSubmit({ position: avail[idx] });
+          }
+        } else if (prompt.kind === 'announce' && prompt.numbers && prompt.numbers[idx] !== undefined) {
+          e.preventDefault();
+          onSubmit({ index: idx });
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [prompt, selected, state.can_undo, onSubmit, onUndo]);
+
   // Fetch full DE/EN descriptions for the triggering chain card, last event card & activatable prompt cards
   useEffect(() => {
     const ids = new Set<number>();
@@ -274,13 +369,14 @@ export const PromptModal: React.FC<Props> = ({ prompt, state, lang, onInspect, o
                   onClick={() => onSubmit({ yes: false })}
                   className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-borderline text-slate-200 font-semibold text-xs sm:text-sm"
                 >
-                  {t('no', lang)}
+                  {t('no', lang)} <kbd className="ml-1 px-1 rounded bg-obsidian/70 text-[10px] text-slate-400">N/Esc</kbd>
                 </button>
                 <button
                   onClick={() => onSubmit({ yes: true })}
                   className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-obsidian font-extrabold text-xs sm:text-sm flex items-center gap-1.5"
                 >
-                  <Check className="w-4 h-4" /> {t('yes', lang)}
+                  <Check className="w-4 h-4" /> {t('yes', lang)}{' '}
+                  <kbd className="ml-1 px-1 rounded bg-obsidian/20 text-[10px]">Enter</kbd>
                 </button>
               </div>
             </div>
@@ -312,6 +408,9 @@ export const PromptModal: React.FC<Props> = ({ prompt, state, lang, onInspect, o
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-bold text-sm text-gold truncate">
+                            <kbd className="mr-1.5 px-1.5 py-0.2 rounded bg-obsidian border border-borderline text-[10px] text-cyanfx font-mono">
+                              {c.index + 1}
+                            </kbd>
                             {lang === 'de' ? c.name_de : c.name_en}
                           </span>
                           <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold shrink-0">
@@ -336,7 +435,10 @@ export const PromptModal: React.FC<Props> = ({ prompt, state, lang, onInspect, o
                   onClick={() => onSubmit({ cancel: true })}
                   className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-borderline text-xs font-bold text-slate-200"
                 >
-                  {lang === 'de' ? 'Nicht reagieren (Passen)' : 'Do not respond (Pass)'}
+                  {lang === 'de' ? 'Nicht reagieren (Passen)' : 'Do not respond (Pass)'}{' '}
+                  <kbd className="ml-1.5 px-1.5 py-0.2 rounded bg-obsidian text-[10px] text-slate-400 font-mono">
+                    Esc / N
+                  </kbd>
                 </button>
               )}
             </div>
@@ -592,9 +694,12 @@ export const PromptModal: React.FC<Props> = ({ prompt, state, lang, onInspect, o
                 <button
                   key={opt.index}
                   onClick={() => onSubmit({ index: opt.index })}
-                  className="w-full text-left px-4 py-3 rounded-xl bg-abyss hover:bg-cyan-950/50 border border-borderline hover:border-cyanfx text-sm text-slate-100 transition"
+                  className="w-full text-left px-4 py-3 rounded-xl bg-abyss hover:bg-cyan-950/50 border border-borderline hover:border-cyanfx text-sm text-slate-100 transition flex items-center gap-2.5"
                 >
-                  {lang === 'de' ? opt.text_de : opt.text_en}
+                  <kbd className="px-1.5 py-0.5 rounded bg-obsidian border border-borderline text-[10px] text-cyanfx font-mono shrink-0">
+                    {opt.index + 1}
+                  </kbd>
+                  <span>{lang === 'de' ? opt.text_de : opt.text_en}</span>
                 </button>
               ))}
             </div>

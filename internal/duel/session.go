@@ -315,8 +315,17 @@ func (s *Session) pumpLocked() {
 						s.duel.SetResponse(resp)
 						continue
 					}
-					// Skip idle priority checks on your own turn when no chain/trigger is active
-					if len(s.chain) == 0 && gotPrompt.SpeCount == 0 && s.turnPlayer == 0 && s.phase != ocgcore.PhaseBattleStep && s.phase != ocgcore.PhaseDamage {
+					// On your own turn, if the Bot hasn't chained anything and no trigger fired,
+					// NEVER nag with Quick-Play spells (like Book of Moon during your own attacks!).
+					// You can already activate them freely from MP1/MP2/BP idle prompts, or switch Chain: ON.
+					if len(s.chain) == 0 && gotPrompt.SpeCount == 0 && s.turnPlayer == 0 {
+						resp := ocgcore.RespInt32(-1)
+						s.history = append(s.history, recordedStep{player: 0, resp: resp})
+						s.duel.SetResponse(resp)
+						continue
+					}
+					// On the Bot's turn, also skip passive Draw/Standby priority windows when no chain/trigger fired
+					if len(s.chain) == 0 && gotPrompt.SpeCount == 0 && s.turnPlayer == 1 && (s.phase == ocgcore.PhaseDraw || s.phase == ocgcore.PhaseStandby) {
 						resp := ocgcore.RespInt32(-1)
 						s.history = append(s.history, recordedStep{player: 0, resp: resp})
 						s.duel.SetResponse(resp)

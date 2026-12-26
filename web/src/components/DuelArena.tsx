@@ -85,6 +85,134 @@ export const DuelArena: React.FC<Props> = ({
     setFieldSelected([]);
   }, [prompt]);
 
+  // Global keyboard controls for board, action menu, on-board targeting & quick shortcuts
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      const k = e.key.toLowerCase();
+
+      // 1. Card Action Menu open (1..9 picks action, Enter picks 1st action, Esc closes)
+      if (actionMenu) {
+        if (k === 'escape' || k === 'n') {
+          e.preventDefault();
+          setActionMenu(null);
+          return;
+        }
+        if (k === 'enter' && actionMenu.actions[0]) {
+          e.preventDefault();
+          const a = actionMenu.actions[0];
+          setActionMenu(null);
+          onAction({ cmd: a.cmd, index: a.index });
+          return;
+        }
+        if (k >= '1' && k <= '9') {
+          const a = actionMenu.actions[Number(k) - 1];
+          if (a) {
+            e.preventDefault();
+            setActionMenu(null);
+            onAction({ cmd: a.cmd, index: a.index });
+          }
+        }
+        return;
+      }
+
+      // 2. Pile modal open: Esc closes
+      if (pileModal) {
+        if (k === 'escape') {
+          e.preventDefault();
+          setPileModal(null);
+        }
+        return;
+      }
+
+      // 3. Direct on-board targeting mode: Enter confirms, Esc cancels/undoes
+      if (fieldTargetMode && prompt) {
+        if (k === 'enter' && fieldSelected.length >= (prompt.min || 1)) {
+          e.preventDefault();
+          onAction({ indices: fieldSelected });
+          setFieldSelected([]);
+          return;
+        }
+        if (k === 'escape' || k === 'n') {
+          e.preventDefault();
+          if (prompt.cancelable) {
+            onAction({ cancel: true });
+            setFieldSelected([]);
+          } else if (state.can_undo) {
+            setFieldSelected([]);
+            onUndo();
+          }
+          return;
+        }
+        return;
+      }
+
+      // Skip board shortcuts while a blocking PromptModal is active (PromptModal handles its own keys)
+      const modalActive =
+        prompt &&
+        prompt.player === 0 &&
+        prompt.kind !== 'idle' &&
+        prompt.kind !== 'battle' &&
+        !(prompt.kind === 'chain' && (!prompt.activates || prompt.activates.length === 0));
+      if (modalActive) return;
+
+      // 4. Board & Match shortcuts
+      if (k === 'b' && prompt?.player === 0 && prompt.kind === 'idle' && prompt.can_to_bp) {
+        e.preventDefault();
+        onAction({ cmd: 'to_bp' });
+      } else if (k === 'm' && prompt?.player === 0 && prompt.kind === 'battle' && prompt.can_to_m2) {
+        e.preventDefault();
+        onAction({ cmd: 'to_m2' });
+      } else if (
+        k === 'e' &&
+        prompt?.player === 0 &&
+        (prompt.kind === 'idle' || prompt.kind === 'battle') &&
+        prompt.can_to_ep
+      ) {
+        e.preventDefault();
+        onAction({ cmd: 'to_ep' });
+      } else if ((k === 'z' || k === 'u') && state.can_undo) {
+        e.preventDefault();
+        onUndo();
+      } else if (k === ' ') {
+        e.preventDefault();
+        if (state.paused) onStepBot();
+        else onUpdateSettings({ paused: true });
+      } else if (k === 'r') {
+        e.preventDefault();
+        onOpenRules();
+      } else if (k === 'c' && !coachLoading) {
+        e.preventDefault();
+        triggerCoach(
+          lang === 'de'
+            ? 'Was ist mein bester nächster Zug? Sag mir genau, welche Karte und welchen Button ich klicken soll.'
+            : 'What is my best next move? Tell me the exact card and button to click.',
+        );
+      }
+    };
+
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [
+    actionMenu,
+    pileModal,
+    fieldTargetMode,
+    fieldSelected,
+    prompt,
+    state.can_undo,
+    state.paused,
+    coachLoading,
+    lang,
+    onAction,
+    onUndo,
+    onStepBot,
+    onUpdateSettings,
+    onOpenRules,
+  ]);
+
   const targetByKey = useMemo(() => {
     const map = new Map<string, PromptCard>();
     if (!fieldTargetMode || !prompt?.cards) return map;
@@ -793,24 +921,30 @@ export const DuelArena: React.FC<Props> = ({
                   <button
                     onClick={() => onAction({ cmd: 'to_bp' })}
                     className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs flex items-center gap-1 shadow"
+                    title="Shortcut: B"
                   >
-                    <Swords className="w-3.5 h-3.5" /> {t('toBP', lang)}
+                    <Swords className="w-3.5 h-3.5" /> {t('toBP', lang)}{' '}
+                    <kbd className="hidden sm:inline px-1 rounded bg-black/25 text-[9px] font-mono">B</kbd>
                   </button>
                 )}
                 {isMyBattle && prompt.can_to_m2 && (
                   <button
                     onClick={() => onAction({ cmd: 'to_m2' })}
                     className="px-2.5 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs"
+                    title="Shortcut: M"
                   >
-                    {t('toM2', lang)}
+                    {t('toM2', lang)}{' '}
+                    <kbd className="hidden sm:inline px-1 rounded bg-black/25 text-[9px] font-mono">M</kbd>
                   </button>
                 )}
                 {(isMyIdle && prompt.can_to_ep) || (isMyBattle && prompt.can_to_ep) ? (
                   <button
                     onClick={() => onAction({ cmd: 'to_ep' })}
                     className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-obsidian font-extrabold text-xs shadow"
+                    title="Shortcut: E"
                   >
-                    {t('toEP', lang)}
+                    {t('toEP', lang)}{' '}
+                    <kbd className="hidden sm:inline px-1 rounded bg-black/15 text-[9px] font-mono">E</kbd>
                   </button>
                 ) : null}
               </div>
@@ -871,14 +1005,20 @@ export const DuelArena: React.FC<Props> = ({
               })}
             </div>
             {beginnerHelp && (
-              <div className="flex justify-center gap-3 text-[10px] text-slate-400 leading-none pb-0.5">
+              <div className="flex flex-wrap justify-center gap-x-3 gap-y-0.5 text-[10px] text-slate-400 leading-none pb-0.5">
                 <span className="flex items-center gap-1">
                   <span className="w-2 h-2 rounded-full bg-cyan-400 inline-block" />
-                  {lang === 'de' ? 'Leuchtend = direkt spielbar (anklicken)' : 'Glowing = playable now (click)'}
+                  {lang === 'de' ? 'Leuchtend = direkt spielbar' : 'Glowing = playable now'}
                 </span>
                 <span className="flex items-center gap-1">
                   <span className="w-2 h-2 rounded-full bg-amber-600 inline-block" />
-                  {lang === 'de' ? 'SET = nur verdeckt legbar' : 'SET = set face-down only'}
+                  {lang === 'de' ? 'SET = nur verdeckt' : 'SET = face-down only'}
+                </span>
+                <span className="hidden sm:inline text-slate-500">
+                  Keys: <kbd className="text-slate-300">Enter</kbd>/<kbd className="text-slate-300">Esc</kbd> •{' '}
+                  <kbd className="text-slate-300">1–9</kbd> • <kbd className="text-slate-300">B</kbd> BP •{' '}
+                  <kbd className="text-slate-300">E</kbd> Ende • <kbd className="text-slate-300">Z</kbd> Undo •{' '}
+                  <kbd className="text-slate-300">C</kbd> Coach
                 </span>
               </div>
             )}
@@ -1090,9 +1230,11 @@ export const DuelArena: React.FC<Props> = ({
                     setActionMenu(null);
                     onAction({ cmd: a.cmd, index: a.index });
                   }}
-                  className={`w-full py-2.5 px-3 rounded-xl font-bold text-xs transition hover:brightness-110 ${a.accent}`}
+                  className={`w-full py-2.5 px-3 rounded-xl font-bold text-xs transition hover:brightness-110 flex items-center justify-between gap-2 ${a.accent}`}
                 >
-                  {a.label}
+                  <kbd className="px-1.5 py-0.5 rounded bg-black/20 text-[10px] font-mono">{idx + 1}</kbd>
+                  <span className="flex-1 text-center">{a.label}</span>
+                  <span className="w-4" />
                 </button>
               ))}
             </div>
