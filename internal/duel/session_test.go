@@ -164,3 +164,95 @@ func TestHumanActionsAndPracticeUndo(t *testing.T) {
 			undone.Players[0].Hand[0].Code, initial.Players[0].Hand[0].Code)
 	}
 }
+
+func TestHumanAttackEnemyMonsterTarget(t *testing.T) {
+	cat, err := catalog.Open("../../data/cards_i18n.db", t.TempDir())
+	if err != nil {
+		t.Fatalf("open catalog: %v", err)
+	}
+	defer cat.Close()
+
+	// Player 0 has Alexandrite Dragon (2000 ATK), Bot has Celtic Guardian (1400 ATK) so Bot defends/survives
+	p0Deck := make([]uint32, 40)
+	p1Deck := make([]uint32, 40)
+	for i := range p0Deck {
+		p0Deck[i] = 43096270 // Alexandrite Dragon (2000 ATK)
+		p1Deck[i] = 91152256 // Celtic Guardian (1400 ATK / 1200 DEF)
+	}
+	bot := ai.New(cat, "normal", 77777)
+	sess, err := duel.NewSession(cat, bot, duel.Config{
+		PlayerDeckMain: p0Deck,
+		BotDeckMain:    p1Deck,
+		Format:         "mr5",
+		Difficulty:     "normal",
+		Speed:          "fast",
+		Seed:           77777,
+		ScriptsDir:     "../../data/scripts",
+	})
+	if err != nil {
+		t.Fatalf("new session: %v", err)
+	}
+	defer sess.Close()
+
+	st := sess.PumpToNextStop()
+	// Turn 1: Player 0 summons Alexandrite Dragon in ATK and ends turn
+	st, err = sess.SubmitHumanAction(duel.ActionRequest{Cmd: "summon", Index: 0})
+	if err != nil {
+		t.Fatalf("t1 summon: %v", err)
+	}
+	t.Logf("after t1 summon: turn=%d phase=%s prompt=%+v", st.Turn, st.PhaseName, st.Prompt)
+	if st.Prompt != nil && st.Prompt.Kind == "place" {
+		st, err = sess.SubmitHumanAction(duel.ActionRequest{Places: [][3]uint8{{0, 0x04, 2}}})
+		if err != nil {
+			t.Fatalf("t1 place: %v", err)
+		}
+	}
+	st, err = sess.SubmitHumanAction(duel.ActionRequest{Cmd: "to_ep"})
+	if err != nil {
+		t.Fatalf("t1 to_ep: %v", err)
+	}
+	t.Logf("after t1 to_ep: turn=%d phase=%s prompt=%+v needsBot=%v", st.Turn, st.PhaseName, st.Prompt, sess.NeedsBotStep())
+	// Let Bot finish Turn 2 (Bot summons Alexandrite Dragon too)
+	for guard := 0; sess.NeedsBotStep() && guard < 30; guard++ {
+		st, _ = sess.StepBot()
+	}
+	if st.Turn < 3 || st.Prompt == nil || st.Prompt.Kind != "idle" {
+		t.Fatalf("expected Turn 3 Player 0 idle, got turn=%d prompt=%+v", st.Turn, st.Prompt)
+	}
+	// Turn 3: Player 0 summons a 2nd monster, enters BP, declares attack on Bot's monster!
+	if len(st.Prompt.Summons) > 0 {
+		st, err = sess.SubmitHumanAction(duel.ActionRequest{Cmd: "summon", Index: 0})
+		if err != nil {
+			t.Fatalf("t3 summon: %v", err)
+		}
+		if st.Prompt != nil && st.Prompt.Kind == "place" {
+			st, err = sess.SubmitHumanAction(duel.ActionRequest{Places: [][3]uint8{{0, 0x04, 1}}})
+			if err != nil {
+				t.Fatalf("t3 place: %v", err)
+			}
+		}
+	}
+	st, err = sess.SubmitHumanAction(duel.ActionRequest{Cmd: "to_bp"})
+	if err != nil {
+		t.Fatalf("t3 to_bp: %v", err)
+	}
+	if st.Prompt == nil || st.Prompt.Kind != "battle" || len(st.Prompt.Attacks) == 0 {
+		t.Fatalf("expected battle prompt with attacks, got %+v", st.Prompt)
+	}
+	st, err = sess.SubmitHumanAction(duel.ActionRequest{Cmd: "attack", Index: 0})
+	if err != nil {
+		t.Fatalf("t3 attack: %v", err)
+	}
+	t.Logf("after t3 attack: phase=%s prompt=%+v", st.PhaseName, st.Prompt)
+	if st.Prompt != nil && st.Prompt.Kind == "card" {
+		// Select target index 0 (Bot's monster!)
+		st, err = sess.SubmitHumanAction(duel.ActionRequest{Indices: []uint32{0}})
+		if err != nil {
+			t.Fatalf("select attack target: %v", err)
+		}
+		if st.Prompt != nil && st.Prompt.Kind == "card" {
+			t.Fatalf("attack target selection did not advance! still stuck on card prompt: %+v", st.Prompt)
+		}
+	}
+	t.Logf("Attack resolved cleanly! Turn=%d Phase=%s LP=[%d,%d]", st.Turn, st.PhaseName, st.Players[0].LP, st.Players[1].LP)
+}

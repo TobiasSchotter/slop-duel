@@ -52,6 +52,7 @@ export const App: React.FC = () => {
   const [totalCards, setTotalCards] = useState(14808);
 
   const [duelState, setDuelState] = useState<BoardState | null>(null);
+  const [wsDisconnected, setWsDisconnected] = useState(false);
   const [lastConfig, setLastConfig] = useState<DuelLaunchConfig | null>(null);
   const [rulesDrawer, setRulesDrawer] = useState(false);
   const [toast, setToast] = useState<string>('');
@@ -113,18 +114,26 @@ export const App: React.FC = () => {
 
   const showToast = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 4000);
+    setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 5000);
   };
 
   const sendWS = (payload: Record<string, unknown>) => {
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(payload));
+    } else {
+      setWsDisconnected(true);
+      showToast(
+        lang === 'de'
+          ? 'Verbindung zum Server wurde unterbrochen (z. B. nach Server-Update). Bitte Seite neu laden!'
+          : 'Connection to duel server was lost (e.g. after a server restart). Please reload the page!',
+      );
     }
   };
 
   const startDuel = (cfg: DuelLaunchConfig) => {
     setLastConfig(cfg);
+    setWsDisconnected(false);
     wsRef.current?.close();
 
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -132,6 +141,7 @@ export const App: React.FC = () => {
     wsRef.current = ws;
 
     ws.onopen = () => {
+      setWsDisconnected(false);
       ws.send(
         JSON.stringify({
           type: 'start',
@@ -159,7 +169,14 @@ export const App: React.FC = () => {
       }
     };
 
+    ws.onclose = () => {
+      if (wsRef.current === ws) {
+        setWsDisconnected(true);
+      }
+    };
+
     ws.onerror = () => {
+      setWsDisconnected(true);
       showToast(lang === 'de' ? 'Verbindung zum Duell-Server unterbrochen.' : 'Duel server connection lost.');
     };
   };
@@ -169,8 +186,10 @@ export const App: React.FC = () => {
   };
 
   const handleBackLobby = () => {
-    wsRef.current?.close();
+    const ws = wsRef.current;
     wsRef.current = null;
+    ws?.close();
+    setWsDisconnected(false);
     setDuelState(null);
     setTab('duel');
   };
@@ -224,6 +243,31 @@ export const App: React.FC = () => {
           </button>
         </div>
       </header>
+
+      {/* Disconnected Banner (prevents silent clicks if server restarted) */}
+      {wsDisconnected && duelState && (
+        <div className="px-4 py-2 bg-rose-950 border-b border-rose-500 text-rose-100 text-xs font-bold flex flex-wrap items-center justify-between gap-2">
+          <span>
+            {lang === 'de'
+              ? 'Verbindung zum Duell-Server getrennt (z. B. nach Server-Update). Klicks werden erst nach Neustart wieder verarbeitet.'
+              : 'Disconnected from duel server (e.g. after server restart). Reload or start a new duel to continue.'}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => lastConfig && startDuel(lastConfig)}
+              className="px-3 py-1 rounded-lg bg-amber-500 text-obsidian font-extrabold text-xs"
+            >
+              {lang === 'de' ? 'Neues Duell starten' : 'Start Fresh Duel'}
+            </button>
+            <button
+              onClick={() => window.location.reload()}
+              className="px-3 py-1 rounded-lg bg-slate-800 border border-rose-400/50 text-white text-xs"
+            >
+              {lang === 'de' ? 'Seite neu laden' : 'Reload Page'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Main Content */}
       <div className="flex-1">
