@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Check, Eye, RotateCcw, Shield, Sparkles, Swords, X } from 'lucide-react';
 import { fetchCard } from '../api';
 import { t } from '../i18n';
-import { BoardState, cardArtUrl, CardMeta, Lang, LOC, POS, Prompt } from '../types';
+import { parseCardBullets } from '../psct';
+import { BoardState, cardArtUrl, CardMeta, isExtraDeckCard, Lang, LOC, POS, Prompt } from '../types';
 
 export interface HumanActionPayload {
   cancel?: boolean;
@@ -243,7 +244,7 @@ export const PromptModal: React.FC<Props> = ({ prompt, state, lang, onInspect, o
           <div className="flex items-center gap-2 min-w-0">
             <Sparkles className="w-4 h-4 text-gold shrink-0" />
             <div className="min-w-0">
-              <h3 className="font-bold text-sm sm:text-base text-white truncate">{title}</h3>
+              <h3 className="font-bold text-sm sm:text-base text-white leading-snug line-clamp-2">{title}</h3>
               {prompt.effect_text && (
                 <p className="text-xs text-cyan-300 mt-0.5">{prompt.effect_text}</p>
               )}
@@ -349,38 +350,69 @@ export const PromptModal: React.FC<Props> = ({ prompt, state, lang, onInspect, o
             )}
 
           {/* YES / NO or EFFECT YN */}
-          {(prompt.kind === 'yesno' || prompt.kind === 'effectyn') && (
-            <div className="space-y-3">
-              {prompt.card_code ? (
-                <div className="flex items-start gap-3 p-2.5 rounded-xl bg-abyss border border-borderline">
-                  <img
-                    src={cardArtUrl(prompt.card_code, 'small')}
-                    alt=""
-                    onClick={() => onInspect(prompt.card_code!)}
-                    className="w-16 rounded-lg border border-gold/60 cursor-pointer shrink-0"
-                  />
-                  <div className="text-xs text-slate-200 leading-relaxed">
-                    {getDesc(prompt.card_code) || prompt.effect_text}
+          {(prompt.kind === 'yesno' || prompt.kind === 'effectyn') && (() => {
+            const rawDesc = prompt.card_code ? getDesc(prompt.card_code) : '';
+            const cardMeta = prompt.card_code ? cardMetas[prompt.card_code] : undefined;
+            const bullets = rawDesc ? parseCardBullets(rawDesc, cardMeta ? isExtraDeckCard(cardMeta.type) : false) : [];
+            return (
+              <div className="space-y-3">
+                {prompt.kind === 'effectyn' && (
+                  <p className="text-xs text-cyan-200/90 leading-snug">
+                    {lang === 'de'
+                      ? 'Ein optionaler Effekt deiner Karte kann jetzt ausgelöst werden (z. B. als Reaktion/Schutz). Wähle „Ja, aktivieren“ oder „Nein, überspringen“:'
+                      : 'An optional effect of your card can trigger right now. Choose Yes to activate it, or No to skip:'}
+                  </p>
+                )}
+                {prompt.card_code ? (
+                  <div className="flex items-start gap-3 p-2.5 rounded-xl bg-abyss border border-borderline">
+                    <img
+                      src={cardArtUrl(prompt.card_code, 'small')}
+                      alt=""
+                      onClick={() => onInspect(prompt.card_code!)}
+                      className="w-16 rounded-lg border border-gold/60 cursor-pointer shrink-0"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1.5 text-xs text-slate-200 leading-snug">
+                      {prompt.effect_text && (
+                        <div className="px-2 py-1 rounded bg-cyan-950/60 border border-cyan-500/40 text-cyan-200 font-semibold">
+                          {prompt.effect_text}
+                        </div>
+                      )}
+                      {bullets.length > 0 ? (
+                        <div className="space-y-1">
+                          {bullets.map((b, i) => (
+                            <div key={i} className="text-[11px] leading-snug">
+                              <span className="inline-block mr-1.5 px-1 rounded bg-slate-800 text-gold text-[9px] font-bold uppercase">
+                                {lang === 'de' ? b.labelDE : b.labelEN}
+                              </span>
+                              {b.condition && <span className="text-slate-400">{b.condition} → </span>}
+                              <span className="text-slate-200">{b.body}</span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div>{rawDesc || prompt.effect_text}</div>
+                      )}
+                    </div>
                   </div>
+                ) : null}
+                <div className="flex flex-wrap gap-2.5 justify-end">
+                  <button
+                    onClick={() => onSubmit({ yes: false })}
+                    className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-borderline text-slate-200 font-semibold text-xs sm:text-sm"
+                  >
+                    {t('no', lang)} <kbd className="ml-1 px-1 rounded bg-obsidian/70 text-[10px] text-slate-400">N/Esc</kbd>
+                  </button>
+                  <button
+                    onClick={() => onSubmit({ yes: true })}
+                    className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-obsidian font-extrabold text-xs sm:text-sm flex items-center gap-1.5"
+                  >
+                    <Check className="w-4 h-4" /> {t('yes', lang)}{' '}
+                    <kbd className="ml-1 px-1 rounded bg-obsidian/20 text-[10px]">Enter</kbd>
+                  </button>
                 </div>
-              ) : null}
-              <div className="flex flex-wrap gap-2.5 justify-end">
-                <button
-                  onClick={() => onSubmit({ yes: false })}
-                  className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-borderline text-slate-200 font-semibold text-xs sm:text-sm"
-                >
-                  {t('no', lang)} <kbd className="ml-1 px-1 rounded bg-obsidian/70 text-[10px] text-slate-400">N/Esc</kbd>
-                </button>
-                <button
-                  onClick={() => onSubmit({ yes: true })}
-                  className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-obsidian font-extrabold text-xs sm:text-sm flex items-center gap-1.5"
-                >
-                  <Check className="w-4 h-4" /> {t('yes', lang)}{' '}
-                  <kbd className="ml-1 px-1 rounded bg-obsidian/20 text-[10px]">Enter</kbd>
-                </button>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* CHAIN */}
           {prompt.kind === 'chain' && (

@@ -84,23 +84,35 @@ func (c *Coach) Explain(ctx context.Context, req Request) (Response, error) {
 
 	var sysPrompt string
 	if lang == "en" {
-		sysPrompt = `You are a sharp, beginner-friendly Yu-Gi-Oh! Master Rule 5 coach.
-Rules:
-- ALWAYS check EVERY zone before answering: Hand, Field, Graveyard, Opponent Field, AND your entire Extra Deck (Synchro/Xyz/Link/Fusion lines)! Never forget playable Extra Deck summons or combos that unlock an Extra Deck boss.
-- ONLY recommend cards and actions that actually exist in the BOARD STATE and LEGAL ACTIONS list.
-- Keep your FINAL ANSWER super short, crisp, and scannable (no walls of text, max 4–5 short bullets):
-  • **Plan:** 1 short sentence (overall goal this turn, including Extra Deck payoff if possible).
-  • **1. / 2. / 3.:** Exact clicks (**Card** → **Button** / **EXTRA**).
-  • **Note:** 1 short line ONLY if important (e.g. keep Ash Blossom in hand / watch out for enemy monster).`
+		sysPrompt = `You are a sharp, beginner-friendly Yu-Gi-Oh! Master Rule 5 coach with FULL knowledge of the board, chain, graveyards, banished zones, Extra Deck, remaining Main Deck search targets, and exact legal actions.
+STRICT GROUND-TRUTH RULES:
+1. NEVER invent or suggest an action that is NOT listed under "LEGAL ACTIONS RIGHT NOW"! If a card on the field/hand is NOT in LEGAL ACTIONS, its effect was already used this turn/duel or its timing/condition is NOT met right now — never tell the player to click it!
+2. ALWAYS read the ACTIVE CHAIN, CURRENT PROMPT KIND, PHASE, ALREADY-USED EFFECTS THIS TURN/DUEL, REMAINING MAIN DECK, EXTRA DECK, and BOTH GRAVEYARDS before answering!
+3. When recommending search/mill/deck effects (e.g. Toon World, Pot of Prosperity), ONLY name real cards that are listed in "YOUR REMAINING MAIN DECK"!
+4. Cover ALL available options clearly AND concisely (short bullet points, no walls of text):
+   - If a popup prompt is active (effectyn / yesno / chain / card / option / position):
+     • **What's happening:** 1 crisp sentence explaining the exact trigger/chain.
+     • **Your options:** 1 short bullet for EACH legal choice (e.g. **YES:** exact consequence vs. **NO:** exact consequence, or each selectable card/option).
+     • **Recommendation:** Clear best pick + 1-line reason.
+   - If it's your normal turn (idle / battle):
+     • **Best Move:** 1–3 exact numbered clicks (**Card** → **Button** / **Deck or Extra Deck target**).
+     • **All Other Legal Options:** 1 short bullet per remaining legal action/line (Hand, Field, Extra Deck, GY, Battle/End Phase) with a quick 1-line verdict so the player understands EVERY option they have.
+     • **Tip:** Max 1 short line (e.g. keep Handtrap / enemy threat in GY or field).`
 	} else {
-		sysPrompt = `Du bist ein präziser, anfängerfreundlicher Yu-Gi-Oh! Master-Rule-5-Coach.
-Wichtige Regeln:
-- Prüfe VOR deiner Antwort IMMER ALLE Zonen vollständig: Hand, eigenes Feld, Friedhof, gegnerisches Feld UND das gesamte Extra Deck (Synchro/Xyz/Link/Fusion)! Vergiss niemals mögliche Extra-Deck-Beschwörungen oder Kombos, die ein Extra-Deck-Monster freischalten!
-- Nenne NUR Karten und Aktionen, die wirklich im SPIELFELD-ZUSTAND und unter LEGALE AKTIONEN stehen.
-- Halte deine FINALE ANTWORT extrem kurz, knackig und sofort lesbar (keine Textwände, max. 4–5 kurze Stichpunkte):
-  • **Plan:** 1 kurzer Satz (Ziel dieses Zugs, inkl. Extra-Deck-Ziel falls möglich).
-  • **1. / 2. / 3.:** Exakte Klick-Schritte (**Karte** → **Button** bzw. **EXTRA** anklicken).
-  • **Tipp:** max. 1 kurze Zeile (z. B. Handfalle auf der Hand behalten / Gefahr beachten).`
+		sysPrompt = `Du bist ein extrem präziser, anfängerfreundlicher Yu-Gi-Oh! Master-Rule-5-Coach mit VOLLSTÄNDIGEM Überblick über Spielfeld, Kette, Friedhöfe, Verbannt, Extra Deck, verbleibendes Main Deck (Suchziele) und die exakt legalen Aktionen.
+STRIKTE FAKTEN-REGELN:
+1. Erfinde NIEMALS eine Aktion, die NICHT unter „LEGALE AKTIONEN GENAU JETZT“ steht! Wenn eine Karte auf dem Feld/der Hand dort NICHT bei „Aktivieren“ steht, wurde ihr Effekt in diesem Zug/Duell bereits genutzt oder ihre Bedingung/Phase passt gerade NICHT — sage dem Spieler niemals, er soll sie aktivieren!
+2. Prüfe VOR deiner Antwort IMMER: AKTUELLE KETTE, AKTUELLES POPUP/PROMPT-TYP, PHASE, BEREITS GENUTZTE EFFEKTE (dieser Zug & Duell-Zähler), DEIN VERBLEIBENDES MAIN DECK, DEIN EXTRA DECK sowie BEIDE FRIEDHÖFE & VERBANNT!
+3. Wenn du einen Sucheffekt (z. B. Perfekte Toon-Welt, Toon-Inhaltsverzeichnis, Topf des Wohlstands) empfiehlst, nenne IMMER konkrete Karten, die wirklich noch in „DEIN VERBLEIBENDES MAIN DECK“ enthalten sind!
+4. Erkläre ALLE verfügbaren Optionen klar, vollständig und dennoch kurz in Stichpunkten (keine Textwände):
+   - Falls gerade ein Entscheidungs-Popup offen ist (effectyn / yesno / chain / card / option / position):
+     • **Was passiert gerade?** 1 knackiger Satz zur exakten Kette/Auslöser-Karte.
+     • **Deine Optionen:** 1 kurzer Stichpunkt für JEDE Wahlmöglichkeit (z. B. **JA:** genau was passiert vs. **NEIN:** genau was passiert, bzw. jede wählbare Karte/Option).
+     • **Empfehlung:** Klare Wahl + 1 kurze Begründung.
+   - Falls du normal am Zug bist (idle / battle):
+     • **Bester Zug:** 1–3 exakte Klick-Schritte (**Karte** → **Button** / konkretes Such- oder Extra-Deck-Ziel).
+     • **Alle weiteren Optionen:** 1 kurzer Stichpunkt pro verbleibender legaler Aktion (Hand, Feld, Extra Deck, Friedhof, Battle/End Phase) mit kurzer Einordnung, damit der Spieler ALLE seine Möglichkeiten versteht.
+     • **Tipp:** Max. 1 kurze Zeile (z. B. Handfalle aufheben / Gefahr im gegnerischen Feld oder Friedhof beachten).`
 	}
 
 	summary := c.summarizeBoard(req.State, lang)
@@ -108,9 +120,9 @@ Wichtige Regeln:
 	if strings.TrimSpace(req.Question) != "" {
 		userPrompt += "\n\nFrage des Spielers / User question: " + req.Question
 	} else if lang == "en" {
-		userPrompt += "\n\nWhat is the current situation and what exact move(s) should I make right now?"
+		userPrompt += "\n\nExplain what is happening right now, cover ALL my available options briefly, and tell me the exact best move to click."
 	} else {
-		userPrompt += "\n\nWas ist gerade los und welche genauen Züge soll ich jetzt als Nächstes machen?"
+		userPrompt += "\n\nErkläre kurz was gerade los ist, zeige mir ALLE meine aktuellen Optionen mit kurzer Einschätzung und sag mir genau, was ich als Bestes klicken soll."
 	}
 
 	sendReq := func(includeEffort bool) (*http.Response, []byte, error) {
@@ -183,6 +195,20 @@ Wichtige Regeln:
 	}, nil
 }
 
+func (c *Coach) cardName(code uint32, lang string) string {
+	if c.cat == nil || code == 0 {
+		return "?"
+	}
+	m, ok := c.cat.Get(code)
+	if !ok {
+		return fmt.Sprintf("#%d", code)
+	}
+	if lang == "en" || m.NameDE == "" {
+		return m.NameEN
+	}
+	return m.NameDE
+}
+
 func (c *Coach) cardBrief(code uint32, lang string) string {
 	if c.cat == nil || code == 0 {
 		return ""
@@ -197,14 +223,98 @@ func (c *Coach) cardBrief(code uint32, lang string) string {
 		name = m.NameEN
 		desc = m.DescEN
 	}
-	desc = strings.ReplaceAll(desc, "\n", " ")
-	if len(desc) > 260 {
-		desc = desc[:260] + "…"
-	}
+	desc = strings.Join(strings.Fields(desc), " ")
 	if m.Type&ocgcore.TypeMonster != 0 {
 		return fmt.Sprintf("%s (Lv/R/L %d, ATK %d/DEF %d): %s", name, m.Level, m.ATK, m.DEF, desc)
 	}
 	return fmt.Sprintf("%s: %s", name, desc)
+}
+
+func (c *Coach) cardShortTag(code uint32, lang string) string {
+	if c.cat == nil || code == 0 {
+		return ""
+	}
+	m, ok := c.cat.Get(code)
+	if !ok {
+		return ""
+	}
+	name := m.NameDE
+	if lang == "en" || name == "" {
+		name = m.NameEN
+	}
+	if m.Type&ocgcore.TypeMonster != 0 {
+		return fmt.Sprintf("%s (Monster, Lv/R/L %d, ATK %d/DEF %d)", name, m.Level, m.ATK, m.DEF)
+	}
+	if m.Type&ocgcore.TypeField != 0 {
+		return fmt.Sprintf("%s (Feldzauber)", name)
+	}
+	if m.Type&ocgcore.TypeQuickPlay != 0 {
+		return fmt.Sprintf("%s (Schnellzauber)", name)
+	}
+	if m.Type&ocgcore.TypeSpell != 0 {
+		return fmt.Sprintf("%s (Zauber)", name)
+	}
+	if m.Type&ocgcore.TypeTrap != 0 {
+		return fmt.Sprintf("%s (Falle)", name)
+	}
+	return name
+}
+
+func locLabel(loc, seq uint32) string {
+	switch loc {
+	case ocgcore.LocationHand:
+		return "Hand"
+	case ocgcore.LocationMZone:
+		if seq >= 5 {
+			return fmt.Sprintf("EMZ %d", seq-4)
+		}
+		return fmt.Sprintf("MZ %d", seq+1)
+	case ocgcore.LocationSZone:
+		if seq == 5 {
+			return "Feldzauber"
+		}
+		return fmt.Sprintf("S/T %d", seq+1)
+	case ocgcore.LocationGrave:
+		return "Friedhof"
+	case ocgcore.LocationRemoved:
+		return "Verbannt"
+	case ocgcore.LocationExtra:
+		return "Extra Deck"
+	case ocgcore.LocationDeck:
+		return "Deck"
+	default:
+		return ""
+	}
+}
+
+func (c *Coach) writeGroupedCards(b *strings.Builder, cards []duel.CardView, lang string, withFullText bool) {
+	var order []uint32
+	counts := map[uint32]int{}
+	hiddenCount := 0
+	for _, card := range cards {
+		if card.Hidden || card.Code == 0 {
+			hiddenCount++
+			continue
+		}
+		if counts[card.Code] == 0 {
+			order = append(order, card.Code)
+		}
+		counts[card.Code]++
+	}
+	for _, code := range order {
+		prefix := ""
+		if counts[code] > 1 {
+			prefix = fmt.Sprintf("%d× ", counts[code])
+		}
+		if withFullText {
+			fmt.Fprintf(b, "- %s%s\n", prefix, c.cardBrief(code, lang))
+		} else {
+			fmt.Fprintf(b, "- %s%s\n", prefix, c.cardShortTag(code, lang))
+		}
+	}
+	if hiddenCount > 0 {
+		fmt.Fprintf(b, "- %d× [Verdeckte Karte]\n", hiddenCount)
+	}
 }
 
 func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
@@ -217,9 +327,138 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 		turnOwner = "Bot (Gegner)"
 	}
 	fmt.Fprintf(&b, "=== AKTUELLES DUELL ===\nZug %d | Am Zug: %s | Phase: %s | Format: %s\n", s.Turn, turnOwner, s.PhaseName, s.Format)
-	fmt.Fprintf(&b, "Deine LP: %d | Gegner-LP: %d\n", s.Players[0].LP, s.Players[1].LP)
+	fmt.Fprintf(&b, "Deine LP: %d (Deck: %d, Hand: %d, Extra: %d, Friedhof: %d, Verbannt: %d)\n",
+		s.Players[0].LP, s.Players[0].DeckCount, len(s.Players[0].Hand), s.Players[0].ExtraCount, len(s.Players[0].Grave), len(s.Players[0].Banished))
+	fmt.Fprintf(&b, "Gegner-LP: %d (Deck: %d, Hand: %d, Extra: %d, Friedhof: %d, Verbannt: %d)\n",
+		s.Players[1].LP, s.Players[1].DeckCount, len(s.Players[1].Hand), s.Players[1].ExtraCount, len(s.Players[1].Grave), len(s.Players[1].Banished))
 
-	// Player 0 Hand with full effect texts
+	// Active Chain Stack (CRITICAL for reactions / effectyn / chain decisions!)
+	if len(s.Chain) > 0 {
+		b.WriteString("\n=== AKTUELLE KETTE (LÖST SICH RÜCKWÄRTS AUF!) ===\n")
+		for _, cl := range s.Chain {
+			who := "Du"
+			if cl.Controller == 1 {
+				who = "Bot"
+			}
+			extra := ""
+			if cl.Negated {
+				extra += " [ANNULLIERT]"
+			}
+			if cl.Resolving {
+				extra += " [LÖST GERADE AUF]"
+			}
+			if cl.EffectText != "" {
+				extra += " (" + cl.EffectText + ")"
+			}
+			fmt.Fprintf(&b, "- CL%d (%s, %s)%s: %s\n", cl.LinkNo, who, locLabel(cl.Location, cl.Sequence), extra, c.cardBrief(cl.Code, lang))
+		}
+	}
+
+	// EXACT Legal Actions & Active Prompt right now!
+	if s.Prompt != nil && s.Prompt.Player == 0 {
+		p := s.Prompt
+		fmt.Fprintf(&b, "\n=== LEGALE AKTIONEN GENAU JETZT (Prompt-Typ: %s | Titel: %s) ===\n", p.Kind, p.TitleDE)
+		if p.EffectText != "" {
+			fmt.Fprintf(&b, "Aktueller Effekt-Hinweis: %s\n", p.EffectText)
+		}
+		if p.CardCode != 0 && (p.Kind == "effectyn" || p.Kind == "yesno" || p.Kind == "position") {
+			fmt.Fprintf(&b, "Auslösende Karte im Popup: %s\n", c.cardBrief(p.CardCode, lang))
+		}
+		switch p.Kind {
+		case "effectyn", "yesno":
+			b.WriteString("- Option 1: JA, Effekt aktivieren / zustimmen\n")
+			b.WriteString("- Option 2: NEIN, überspringen / ablehnen\n")
+			b.WriteString("WICHTIG: Erkläre genau, WELCHER Teil des Kartentexts gerade in dieser Phase/Kette ausgelöst wird und was bei JA vs. NEIN passiert!\n")
+		case "position":
+			var posList []string
+			if p.Positions&uint8(ocgcore.PosFaceUpAttack) != 0 {
+				posList = append(posList, "Offene Angriffsposition (ATK)")
+			}
+			if p.Positions&uint8(ocgcore.PosFaceUpDefense) != 0 {
+				posList = append(posList, "Offene Verteidigungsposition (DEF)")
+			}
+			if p.Positions&uint8(ocgcore.PosFaceDownDefense) != 0 {
+				posList = append(posList, "Verdeckte Verteidigungsposition")
+			}
+			fmt.Fprintf(&b, "- Wählbare Kampfpositionen: %s\n", strings.Join(posList, ", "))
+		case "place":
+			fmt.Fprintf(&b, "- Wähle %d freie Zone(n) auf dem Spielfeld.\n", p.PlaceCount)
+		}
+
+		listPromptCards := func(label string, cards []duel.PromptCard, withText bool) {
+			if len(cards) == 0 {
+				return
+			}
+			fmt.Fprintf(&b, "- %s:\n", label)
+			for _, pc := range cards {
+				owner := "Eigen"
+				if pc.Controller == 1 {
+					owner = "Gegner"
+				}
+				n := pc.NameDE
+				if lang == "en" && pc.NameEN != "" {
+					n = pc.NameEN
+				}
+				if n == "" && pc.Code == 0 {
+					n = "[Verdeckte Karte]"
+				}
+				meta := fmt.Sprintf("[%s, %s]", owner, locLabel(pc.Location, pc.Sequence))
+				if pc.DirectAtk {
+					meta += " (Direktangriff möglich!)"
+				}
+				if pc.EffectText != "" {
+					meta += " — Effekt: " + pc.EffectText
+				}
+				if pc.MustSelect {
+					meta += " [PFLICHT]"
+				}
+				if withText && pc.Code != 0 {
+					fmt.Fprintf(&b, "    * %s %s -> %s\n", n, meta, c.cardBrief(pc.Code, lang))
+				} else {
+					fmt.Fprintf(&b, "    * %s %s\n", n, meta)
+				}
+			}
+		}
+
+		listPromptCards("Normalbeschwören", p.Summons, false)
+		listPromptCards("Spezialbeschwören (inkl. Extra Deck)", p.SpSummons, false)
+		listPromptCards("Aktivieren (NUR diese Effekte sind aktuell legal!)", p.Activates, p.Kind == "chain")
+		listPromptCards("Monster verdeckt setzen", p.MSets, false)
+		listPromptCards("Zauber/Falle verdeckt setzen", p.SSets, false)
+		listPromptCards("Position wechseln", p.Repos, false)
+		listPromptCards("Angreifen mit", p.Attacks, false)
+		if p.Kind == "chain" && !p.Forced {
+			b.WriteString("- Option: Nicht reagieren (Passen)\n")
+		}
+		if p.CanToBP {
+			b.WriteString("- Phasen-Button: Battle Phase starten\n")
+		}
+		if p.CanToM2 {
+			b.WriteString("- Phasen-Button: Main Phase 2\n")
+		}
+		if p.CanToEP {
+			b.WriteString("- Phasen-Button: Zug beenden\n")
+		}
+		if len(p.Options) > 0 {
+			for _, opt := range p.Options {
+				fmt.Fprintf(&b, "- Option %d: %s\n", opt.Index+1, opt.TextDE)
+			}
+		}
+		if len(p.Cards) > 0 {
+			lbl := fmt.Sprintf("Wählbare Karten (wähle %d bis %d)", p.Min, p.Max)
+			if p.Kind == "sum" {
+				lbl = fmt.Sprintf("Materialien für Zielsumme %d", p.TargetSum)
+			}
+			listPromptCards(lbl, p.Cards, true)
+		}
+		if p.Kind == "idle" || p.Kind == "battle" {
+			b.WriteString("HINWEIS: Jede Karte auf Feld/Hand/Friedhof, die OBEN NICHT unter „Aktivieren“ oder „Spezialbeschwören“ steht, kann JETZT NICHT aktiviert werden (Effekt bereits genutzt oder Bedingung nicht erfüllt)!\n")
+		}
+	} else {
+		b.WriteString("\n(Aktuell ist der Bot am Zug oder verarbeitet eine Aktion.)\n")
+	}
+
+	// Player 0 Hand with full untruncated effect texts
 	b.WriteString("\n=== DEINE HANDKARTEN ===\n")
 	if len(s.Players[0].Hand) == 0 {
 		b.WriteString("(leer)\n")
@@ -228,138 +467,176 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 		fmt.Fprintf(&b, "- %s\n", c.cardBrief(card.Code, lang))
 	}
 
-	// Player 0 Field
+	// Player 0 Field (full zone, position, ATK/DEF, overlays, counters, full text)
 	b.WriteString("\n=== DEIN SPIELFELD ===\n")
 	hasOwn := false
-	for _, m := range s.Players[0].MZone {
+	for i, m := range s.Players[0].MZone {
 		if m != nil {
 			hasOwn = true
-			pos := "ATK"
-			if m.Position&ocgcore.PosDefense != 0 {
-				pos = "DEF"
+			pos := "Offene ATK"
+			if m.Position&ocgcore.PosFaceDown != 0 {
+				pos = "Verdeckte DEF"
+			} else if m.Position&ocgcore.PosDefense != 0 {
+				pos = "Offene DEF"
 			}
-			fmt.Fprintf(&b, "- Monster [%s %d/%d]: %s\n", pos, m.Attack, m.Defense, c.cardBrief(m.Code, lang))
+			extras := ""
+			if len(m.Overlays) > 0 {
+				ovNames := make([]string, 0, len(m.Overlays))
+				for _, oc := range m.Overlays {
+					ovNames = append(ovNames, c.cardName(oc, lang))
+				}
+				extras += fmt.Sprintf(" | Xyz-Material(%d): %s", len(m.Overlays), strings.Join(ovNames, ", "))
+			}
+			if m.Counters > 0 {
+				extras += fmt.Sprintf(" | Zählmarken: %d", m.Counters)
+			}
+			fmt.Fprintf(&b, "- [%s | %s | aktuell %d/%d%s] %s\n", locLabel(ocgcore.LocationMZone, uint32(i)), pos, m.Attack, m.Defense, extras, c.cardBrief(m.Code, lang))
 		}
 	}
-	for _, st := range s.Players[0].SZone {
+	for i, st := range s.Players[0].SZone {
 		if st != nil {
 			hasOwn = true
 			stateTag := "offen"
 			if st.Position&ocgcore.PosFaceDown != 0 {
 				stateTag = "verdeckt gesetzt"
 			}
-			fmt.Fprintf(&b, "- Zauber/Falle (%s): %s\n", stateTag, c.cardBrief(st.Code, lang))
+			extras := ""
+			if st.Counters > 0 {
+				extras += fmt.Sprintf(" | Zählmarken: %d", st.Counters)
+			}
+			fmt.Fprintf(&b, "- [%s | %s%s] %s\n", locLabel(ocgcore.LocationSZone, uint32(i)), stateTag, extras, c.cardBrief(st.Code, lang))
 		}
 	}
 	if !hasOwn {
 		b.WriteString("(leer)\n")
 	}
 
-	// Player 0 Extra Deck (ALL unique Extra Deck monsters so Coach never forgets Fusion/Synchro/Xyz/Link!)
+	// Player 0 Extra Deck (ALL unique cards with counts & full text)
 	if len(s.Players[0].Extra) > 0 {
-		b.WriteString("\n=== DEIN EXTRA DECK (ALLE verfügbaren Spezialmonster — immer mitprüfen!) ===\n")
-		seen := map[uint32]bool{}
-		for _, ex := range s.Players[0].Extra {
-			if seen[ex.Code] {
-				continue
-			}
-			seen[ex.Code] = true
-			fmt.Fprintf(&b, "- %s\n", c.cardBrief(ex.Code, lang))
-		}
+		b.WriteString("\n=== DEIN EXTRA DECK (ALLE verfügbaren Spezialmonster) ===\n")
+		c.writeGroupedCards(&b, s.Players[0].Extra, lang, true)
 	}
 
-	// Player 0 Graveyard
+	// Player 0 Graveyard & Banished (with full texts so GY/banished effects are never missed)
 	if len(s.Players[0].Grave) > 0 {
 		b.WriteString("\n=== DEIN FRIEDHOF ===\n")
-		for _, g := range s.Players[0].Grave {
-			fmt.Fprintf(&b, "- %s\n", g.NameDE)
+		c.writeGroupedCards(&b, s.Players[0].Grave, lang, true)
+	}
+	if len(s.Players[0].Banished) > 0 {
+		b.WriteString("\n=== DEINE VERBANNTEN KARTEN ===\n")
+		c.writeGroupedCards(&b, s.Players[0].Banished, lang, true)
+	}
+
+	// Player 0 Remaining Main Deck (sorted multiset — exact search targets for Toon World, Pot, etc.!)
+	if len(s.Players[0].Deck) > 0 {
+		fmt.Fprintf(&b, "\n=== DEIN VERBLEIBENDES MAIN DECK (%d Karten — verfügbare Suchziele, keine Zugreihenfolge) ===\n", len(s.Players[0].Deck))
+		var order []uint32
+		counts := map[uint32]int{}
+		for _, code := range s.Players[0].Deck {
+			if counts[code] == 0 {
+				order = append(order, code)
+			}
+			counts[code]++
+		}
+		for _, code := range order {
+			fmt.Fprintf(&b, "- %d× %s\n", counts[code], c.cardShortTag(code, lang))
 		}
 	}
 
-	// Opponent Field
-	fmt.Fprintf(&b, "\n=== GEGNER (BOT) — Handkarten: %d, Extra Deck: %d ===\n", len(s.Players[1].Hand), s.Players[1].ExtraCount)
+	// Opponent Field, Graveyard, Banished
+	fmt.Fprintf(&b, "\n=== GEGNER (BOT) — Handkarten: %d, Deck: %d, Extra Deck: %d ===\n",
+		len(s.Players[1].Hand), s.Players[1].DeckCount, s.Players[1].ExtraCount)
 	hasOpp := false
-	for _, m := range s.Players[1].MZone {
+	for i, m := range s.Players[1].MZone {
 		if m != nil {
 			hasOpp = true
 			if m.Hidden {
-				b.WriteString("- [Verdecktes Monster in Verteidigung]\n")
+				fmt.Fprintf(&b, "- [%s] Verdecktes Monster in Verteidigung\n", locLabel(ocgcore.LocationMZone, uint32(i)))
 			} else {
-				pos := "ATK"
+				pos := "Offene ATK"
 				if m.Position&ocgcore.PosDefense != 0 {
-					pos = "DEF"
+					pos = "Offene DEF"
 				}
-				fmt.Fprintf(&b, "- Gegner-Monster [%s %d/%d]: %s\n", pos, m.Attack, m.Defense, c.cardBrief(m.Code, lang))
+				extras := ""
+				if len(m.Overlays) > 0 {
+					extras += fmt.Sprintf(" | Xyz-Material: %d", len(m.Overlays))
+				}
+				if m.Counters > 0 {
+					extras += fmt.Sprintf(" | Zählmarken: %d", m.Counters)
+				}
+				fmt.Fprintf(&b, "- [%s | %s | aktuell %d/%d%s] %s\n", locLabel(ocgcore.LocationMZone, uint32(i)), pos, m.Attack, m.Defense, extras, c.cardBrief(m.Code, lang))
 			}
 		}
 	}
-	for _, st := range s.Players[1].SZone {
+	for i, st := range s.Players[1].SZone {
 		if st != nil {
 			hasOpp = true
 			if st.Hidden {
-				b.WriteString("- [Verdeckte gegnerische Zauber/Falle]\n")
+				fmt.Fprintf(&b, "- [%s] Verdeckte gegnerische Zauber/Falle\n", locLabel(ocgcore.LocationSZone, uint32(i)))
 			} else {
-				fmt.Fprintf(&b, "- Gegner-Zauber/Falle: %s\n", c.cardBrief(st.Code, lang))
+				fmt.Fprintf(&b, "- [%s | offen] %s\n", locLabel(ocgcore.LocationSZone, uint32(i)), c.cardBrief(st.Code, lang))
 			}
 		}
 	}
 	if !hasOpp {
 		b.WriteString("(leeres gegnerisches Feld)\n")
 	}
-
-	// EXACT Legal Actions right now!
-	if s.Prompt != nil && s.Prompt.Player == 0 {
-		p := s.Prompt
-		fmt.Fprintf(&b, "\n=== LEGALE AKTIONEN, DIE DU GENAU JETZT KLICKEN KANNST (Prompt: %s) ===\n", p.Kind)
-		listNames := func(label string, cards []duel.PromptCard) {
-			if len(cards) == 0 {
-				return
-			}
-			names := make([]string, 0, len(cards))
-			for _, pc := range cards {
-				n := pc.NameDE
-				if lang == "en" {
-					n = pc.NameEN
-				}
-				if pc.EffectText != "" {
-					n += " (" + pc.EffectText + ")"
-				}
-				names = append(names, n)
-			}
-			fmt.Fprintf(&b, "- %s: %s\n", label, strings.Join(names, ", "))
-		}
-		listNames("Normalbeschwören", p.Summons)
-		listNames("Spezialbeschwören (inkl. Extra Deck)", p.SpSummons)
-		listNames("Aktivieren", p.Activates)
-		listNames("Monster verdeckt setzen", p.MSets)
-		listNames("Zauber/Falle verdeckt setzen", p.SSets)
-		listNames("Position wechseln", p.Repos)
-		listNames("Angreifen mit", p.Attacks)
-		if p.CanToBP {
-			b.WriteString("- Button verfügbar: Battle Phase starten\n")
-		}
-		if p.CanToM2 {
-			b.WriteString("- Button verfügbar: Main Phase 2\n")
-		}
-		if p.CanToEP {
-			b.WriteString("- Button verfügbar: Zug beenden\n")
-		}
-		if len(p.Options) > 0 {
-			for _, opt := range p.Options {
-				fmt.Fprintf(&b, "- Option %d: %s\n", opt.Index+1, opt.TextDE)
-			}
-		}
-		if len(p.Cards) > 0 {
-			listNames("Auswählbare Zielkarten", p.Cards)
-		}
-	} else {
-		b.WriteString("\n(Aktuell ist der Bot am Zug oder verarbeitet eine Aktion.)\n")
+	if len(s.Players[1].Grave) > 0 {
+		b.WriteString("\n=== GEGNER-FRIEDHOF ===\n")
+		c.writeGroupedCards(&b, s.Players[1].Grave, lang, true)
+	}
+	if len(s.Players[1].Banished) > 0 {
+		b.WriteString("\n=== GEGNER-VERBANNT ===\n")
+		c.writeGroupedCards(&b, s.Players[1].Banished, lang, false)
 	}
 
-	// Recent log events
+	// Activation Usage Tracking (this turn + whole duel, per player!) + Recent Timeline from s.RecentLogs
 	if len(s.RecentLogs) > 0 {
+		type actKey struct {
+			who  string
+			code uint32
+		}
+		duelActs := map[actKey]int{}
+		turnActs := map[actKey]int{}
+		var actOrder []actKey
+		var thisTurnEvents []string
+
+		for _, l := range s.RecentLogs {
+			if l.Kind == "chain" && l.CardCode != 0 {
+				who := "Du"
+				if strings.Contains(l.TextDE, "Bot aktiviert") {
+					who = "Bot"
+				}
+				k := actKey{who: who, code: l.CardCode}
+				if duelActs[k] == 0 {
+					actOrder = append(actOrder, k)
+				}
+				duelActs[k]++
+				if l.Turn == s.Turn {
+					turnActs[k]++
+				}
+			}
+			if l.Turn == s.Turn && l.Kind != "phase" && l.Kind != "turn" {
+				thisTurnEvents = append(thisTurnEvents, fmt.Sprintf("[%s] %s", l.Phase, l.TextDE))
+			}
+		}
+
+		if len(actOrder) > 0 {
+			b.WriteString("\n=== AKTIVIERUNGS-ZÄHLER (für „1x pro Zug“ / „3x pro Duell“-Limits!) ===\n")
+			for _, k := range actOrder {
+				fmt.Fprintf(&b, "- %s (%s): %d× im Duell aktiviert (davon %d× in diesem Zug %d)\n",
+					c.cardName(k.code, lang), k.who, duelActs[k], turnActs[k], s.Turn)
+			}
+		}
+		if len(thisTurnEvents) > 0 {
+			fmt.Fprintf(&b, "\n=== BEREITS IN DIESEM ZUG (ZUG %d) PASSIERT ===\n", s.Turn)
+			for _, ev := range thisTurnEvents {
+				fmt.Fprintf(&b, "- %s\n", ev)
+			}
+		}
+
 		b.WriteString("\n=== LETZTE EREIGNISSE ===\n")
-		start := len(s.RecentLogs) - 8
+		start := len(s.RecentLogs) - 18
 		if start < 0 {
 			start = 0
 		}

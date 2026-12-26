@@ -38,7 +38,8 @@ type PlayerBoard struct {
 	SZone      []*CardView `json:"szone"` // 6 slots: 0..4 Spell/Trap Zones (0 & 4 also Pendulum in MR5), 5 Field Spell
 	Grave      []CardView  `json:"grave"`
 	Banished   []CardView  `json:"banished"`
-	Extra      []CardView  `json:"extra"` // Populated for Player 0 (own Extra Deck) + face-up Pendulums
+	Extra      []CardView  `json:"extra"`          // Populated for Player 0 (own Extra Deck) + face-up Pendulums
+	Deck       []uint32    `json:"deck,omitempty"` // Sorted multiset of remaining Main Deck card IDs (Player 0 only; never exposes draw order)
 }
 
 // ChainLinkView represents one active link on the visual Chain Stack.

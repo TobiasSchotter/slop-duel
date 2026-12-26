@@ -71,6 +71,7 @@ export interface PlayerBoard {
   grave: CardView[];
   banished: CardView[];
   extra: CardView[];
+  deck?: number[];
 }
 
 export interface ChainLinkView {

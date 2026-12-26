@@ -3,6 +3,7 @@ package duel
 import (
 	"fmt"
 	"math/rand"
+	"slices"
 	"sync"
 
 	"github.com/TobiasSchotter/slop-duel/internal/catalog"
@@ -969,6 +970,20 @@ func (s *Session) snapshotLocked() BoardState {
 				continue
 			}
 			pb.Extra = append(pb.Extra, s.toCardView(c, p, ocgcore.LocationExtra, uint32(i), false))
+		}
+
+		// Remaining Main Deck contents for Player 0 (sorted by card ID so draw order is NEVER leaked,
+		// giving the AI Coach accurate search targets for cards like Toon World / Pot of Prosperity).
+		if p == 0 {
+			deckRaw := ocgcore.ParseLocationQuery(s.duel.QueryLocationRaw(0, ocgcore.LocationDeck, ocgcore.QueryCode))
+			deckIDs := make([]uint32, 0, len(deckRaw))
+			for _, c := range deckRaw {
+				if c != nil && c.Code != 0 {
+					deckIDs = append(deckIDs, c.Code)
+				}
+			}
+			slices.Sort(deckIDs)
+			pb.Deck = deckIDs
 		}
 
 		bs.Players[p] = pb
