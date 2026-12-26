@@ -46,6 +46,18 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
     };
   }, [cardId]);
 
+  useEffect(() => {
+    if (!zoomOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setZoomOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [zoomOpen]);
+
   const loadAiTldr = async () => {
     if (!meta || aiLoading) return;
     setAiLoading(true);
@@ -89,8 +101,9 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
 
   const atk = liveCard && liveCard.code === meta.id && liveCard.attack !== undefined ? liveCard.attack : meta.atk;
   const def = liveCard && liveCard.code === meta.id && liveCard.defense !== undefined ? liveCard.defense : meta.def;
+  const isNormalLore = (meta.type & TYPE.NORMAL) !== 0 && !isPendulum;
   const segments = beginnerHelp ? tokenizePSCT(desc, lang) : [{ text: desc }];
-  const bullets = parseCardBullets(desc, isExtraDeckCard(meta.type));
+  const bullets = isNormalLore ? [] : parseCardBullets(desc, isExtraDeckCard(meta.type));
 
   const renderInteractiveText = (raw: string) => {
     const segs = beginnerHelp ? tokenizePSCT(raw, lang) : [{ text: raw }];
@@ -101,7 +114,7 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
           type="button"
           onMouseEnter={() => setActiveTerm(seg.term!)}
           onClick={() => setActiveTerm(activeTerm?.key === seg.term!.key ? null : seg.term!)}
-          className="inline px-1 mx-0.5 rounded bg-cyan-950/80 hover:bg-cyan-900/90 text-cyan-300 border-b border-dashed border-cyan-400 font-medium transition cursor-help text-left"
+          className="inline px-0.5 rounded bg-cyan-950/80 hover:bg-cyan-900/90 text-cyan-300 border-b border-dashed border-cyan-400 font-medium transition cursor-help text-left"
           title={lang === 'de' ? seg.term.titleDE : seg.term.titleEN}
         >
           {seg.text}
@@ -258,11 +271,13 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
               className={`rounded-lg p-2 border ${
                 b.tag === 'material'
                   ? 'bg-purple-950/35 border-purple-500/40'
-                  : b.tag === 'quick'
-                    ? 'bg-cyan-950/35 border-cyan-500/40'
-                    : b.tag === 'limit'
-                      ? 'bg-slate-900/70 border-slate-700/60 text-slate-400 text-[11px]'
-                      : 'bg-obsidian/70 border-borderline/70'
+                  : b.tag === 'pendulum'
+                    ? 'bg-emerald-950/35 border-emerald-500/40'
+                    : b.tag === 'quick'
+                      ? 'bg-cyan-950/35 border-cyan-500/40'
+                      : b.tag === 'limit'
+                        ? 'bg-slate-900/70 border-slate-700/60 text-slate-400 text-[11px]'
+                        : 'bg-obsidian/70 border-borderline/70'
               }`}
             >
               <div className="flex items-start gap-1.5">
@@ -270,13 +285,15 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
                   className={`shrink-0 px-1.5 py-0.2 rounded text-[9px] font-black uppercase mt-0.5 ${
                     b.tag === 'material'
                       ? 'bg-purple-500/25 text-purple-200'
-                      : b.tag === 'quick'
-                        ? 'bg-cyan-500/25 text-cyan-200'
-                        : b.tag === 'limit'
-                          ? 'bg-slate-800 text-slate-400'
-                          : b.tag === 'trigger'
-                            ? 'bg-amber-500/20 text-gold'
-                            : 'bg-emerald-500/20 text-emerald-300'
+                      : b.tag === 'pendulum'
+                        ? 'bg-emerald-500/25 text-emerald-200'
+                        : b.tag === 'quick'
+                          ? 'bg-cyan-500/25 text-cyan-200'
+                          : b.tag === 'limit'
+                            ? 'bg-slate-800 text-slate-400'
+                            : b.tag === 'trigger'
+                              ? 'bg-amber-500/20 text-gold'
+                              : 'bg-emerald-500/20 text-emerald-300'
                   }`}
                 >
                   {lang === 'de' ? b.labelDE : b.labelEN}
@@ -297,7 +314,11 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
           ))}
         </div>
       ) : (
-        <div className="rounded-xl bg-abyss/90 border border-borderline p-3 leading-relaxed text-[13px] text-slate-200 whitespace-pre-wrap">
+        <div
+          className={`rounded-xl bg-abyss/90 border border-borderline p-3 leading-relaxed text-[13px] whitespace-pre-wrap ${
+            isNormalLore ? 'italic text-amber-100/85' : 'text-slate-200'
+          }`}
+        >
           {segments.map((seg, i) =>
             seg.term ? (
               <button
@@ -305,7 +326,7 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
                 type="button"
                 onMouseEnter={() => setActiveTerm(seg.term!)}
                 onClick={() => setActiveTerm(activeTerm?.key === seg.term!.key ? null : seg.term!)}
-                className="inline px-1 mx-0.5 rounded bg-cyan-950/80 hover:bg-cyan-900/90 text-cyan-300 border-b border-dashed border-cyan-400 font-medium transition cursor-help text-left"
+                className="inline px-0.5 rounded bg-cyan-950/80 hover:bg-cyan-900/90 text-cyan-300 border-b border-dashed border-cyan-400 font-medium transition cursor-help text-left"
                 title={lang === 'de' ? seg.term.titleDE : seg.term.titleEN}
               >
                 {seg.text}

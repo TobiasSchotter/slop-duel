@@ -70,7 +70,7 @@ const (
 	DuelTriggerOnlyInLocation     uint64 = 0x20000
 	Duel1stTurnDraw               uint64 = 0x200
 	Duel1FaceUpField              uint64 = 0x400
-	DuelOCGObsoleteIgnition       uint64 = 0x100
+	DuelOCGObsoleteIgnition       uint64 = 0x1000
 	DuelSpSummonOnceOldNegate     uint64 = 0x40000
 	DuelReturnToDeckTriggers      uint64 = 0x10000
 	DuelCannotSummonOathOld       uint64 = 0x80000
@@ -171,10 +171,46 @@ const (
 	MsgDamageStepEnd      uint8 = 114
 	MsgTossCoin           uint8 = 130
 	MsgTossDice           uint8 = 131
+	MsgRockPaperScissors  uint8 = 132
+	MsgHandRes            uint8 = 133
 	MsgAnnounceRace       uint8 = 140
 	MsgAnnounceAttrib     uint8 = 141
 	MsgAnnounceCard       uint8 = 142
 	MsgAnnounceNumber     uint8 = 143
+)
+
+const (
+	HintSelectMsg uint8 = 3
+)
+
+// Opcodes for MSG_ANNOUNCE_CARD RPN filter (from third_party/ocgcore/ocgapi_constants.h)
+const (
+	OpcodeAdd          uint64 = 0x4000000000000000
+	OpcodeSub          uint64 = 0x4000000100000000
+	OpcodeMul          uint64 = 0x4000000200000000
+	OpcodeDiv          uint64 = 0x4000000300000000
+	OpcodeAnd          uint64 = 0x4000000400000000
+	OpcodeOr           uint64 = 0x4000000500000000
+	OpcodeNeg          uint64 = 0x4000000600000000
+	OpcodeNot          uint64 = 0x4000000700000000
+	OpcodeBand         uint64 = 0x4000000800000000
+	OpcodeBor          uint64 = 0x4000000900000000
+	OpcodeBnot         uint64 = 0x4000001000000000
+	OpcodeBxor         uint64 = 0x4000001100000000
+	OpcodeLshift       uint64 = 0x4000001200000000
+	OpcodeRshift       uint64 = 0x4000001300000000
+	OpcodeAllowAliases uint64 = 0x4000001400000000
+	OpcodeAllowTokens  uint64 = 0x4000001500000000
+	OpcodeIsCode       uint64 = 0x4000010000000000
+	OpcodeIsSetcard    uint64 = 0x4000010100000000
+	OpcodeIsType       uint64 = 0x4000010200000000
+	OpcodeIsRace       uint64 = 0x4000010300000000
+	OpcodeIsAttribute  uint64 = 0x4000010400000000
+	OpcodeGetCode      uint64 = 0x4000010500000000
+	OpcodeGetSetcard   uint64 = 0x4000010600000000
+	OpcodeGetType      uint64 = 0x4000010700000000
+	OpcodeGetRace      uint64 = 0x4000010800000000
+	OpcodeGetAttribute uint64 = 0x4000010900000000
 )
 
 const (

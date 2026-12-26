@@ -55,6 +55,22 @@ export async function searchCards(params: {
   return res.json();
 }
 
+export async function searchDeclarableCards(
+  q: string,
+  opcodes: string[] = [],
+  preferred: number[] = [],
+  limit = 24,
+): Promise<CardMeta[]> {
+  const res = await fetch('/api/cards/declarable', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ q, opcodes, preferred, limit }),
+  });
+  if (!res.ok) return [];
+  const data = await res.json();
+  return data.cards || [];
+}
+
 const cardCache = new Map<number, CardMeta>();
 
 export async function fetchCard(id: number): Promise<CardMeta | null> {

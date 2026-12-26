@@ -89,6 +89,10 @@ export const App: React.FC = () => {
 
   const wsRef = useRef<WebSocket | null>(null);
   const lastConfigRef = useRef<DuelLaunchConfig | null>(null);
+  const langRef = useRef<Lang>(lang);
+  langRef.current = lang;
+  const duelStateRef = useRef<BoardState | null>(duelState);
+  duelStateRef.current = duelState;
 
   const loadDecks = useCallback(() => {
     fetchDecks().then(setDecks).catch(() => {});
@@ -127,7 +131,7 @@ export const App: React.FC = () => {
     window.history.pushState({ slopDuelGuard: true }, '', window.location.href);
     const handlePopState = () => {
       const msg =
-        lang === 'de'
+        langRef.current === 'de'
           ? 'Du bist gerade mitten in einem laufenden Duell! Wirklich verlassen? (Tipp: Für „Zug zurück“ nutze oben den Button „Rückgängig“.)'
           : 'You are in the middle of an active duel! Really leave? (Tip: Use the in-game "Undo" button to revert a move.)';
       const leave = window.confirm(msg);
@@ -146,7 +150,20 @@ export const App: React.FC = () => {
     return () => {
       window.removeEventListener('popstate', handlePopState);
     };
-  }, [duelActive, lang]);
+  }, [duelActive]);
+
+  // Close mid-duel Rulebook drawer with Esc
+  useEffect(() => {
+    if (!rulesDrawer) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setRulesDrawer(false);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [rulesDrawer]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -184,6 +201,7 @@ export const App: React.FC = () => {
     };
 
     ws.onmessage = (ev) => {
+      if (wsRef.current !== ws) return;
       try {
         const msg = JSON.parse(ev.data);
         if (msg.type === 'state' && msg.state) {
@@ -195,6 +213,9 @@ export const App: React.FC = () => {
             saveDuelSnapshot(lastConfigRef.current, st.resume);
           }
         } else if (msg.type === 'error' && msg.error) {
+          if (initPayload.type === 'resume' && !duelStateRef.current) {
+            localStorage.removeItem(SAVED_DUEL_KEY);
+          }
           showToast(msg.error);
         }
       } catch {
@@ -209,8 +230,9 @@ export const App: React.FC = () => {
     };
 
     ws.onerror = () => {
+      if (wsRef.current !== ws) return;
       setWsDisconnected(true);
-      showToast(lang === 'de' ? 'Verbindung zum Duell-Server unterbrochen.' : 'Duel server connection lost.');
+      showToast(langRef.current === 'de' ? 'Verbindung zum Duell-Server unterbrochen.' : 'Duel server connection lost.');
     };
   };
 
@@ -250,8 +272,10 @@ export const App: React.FC = () => {
     setTab('duel');
   };
 
+  const inLiveDuelView = tab === 'duel' && Boolean(duelState);
+
   return (
-    <div className="min-h-screen flex flex-col bg-obsidian text-slate-100">
+    <div className={`${inLiveDuelView ? 'h-screen overflow-hidden' : 'min-h-screen'} flex flex-col bg-obsidian text-slate-100`}>
       {/* Top Navbar */}
       <header className="h-11 px-3 sm:px-4 bg-abyss/95 border-b border-borderline flex items-center justify-between gap-2 sticky top-0 z-20 backdrop-blur">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -328,14 +352,15 @@ export const App: React.FC = () => {
       )}
 
       {/* Main Content */}
-      <div className="flex-1">
+      <div className={`flex-1 flex flex-col ${inLiveDuelView ? 'min-h-0 overflow-hidden' : ''}`}>
         <UIErrorBoundary onReset={handleBackLobby}>
-          {tab === 'duel' &&
-            (duelState ? (
+          {duelState && (
+            <div className={tab === 'duel' ? 'flex-1 min-h-0 flex flex-col' : 'hidden'}>
               <DuelArena
                 state={duelState}
                 lang={lang}
                 beginnerHelp={beginnerHelp}
+                shortcutsDisabled={tab !== 'duel' || rulesDrawer || duelState.winner != null}
                 onAction={handleAction}
                 onUndo={() => sendWS({ type: 'undo' })}
                 onUpdateSettings={(patch) => sendWS({ type: 'settings', ...patch })}
@@ -345,16 +370,18 @@ export const App: React.FC = () => {
                 onBackLobby={handleBackLobby}
                 onOpenRules={() => setRulesDrawer(true)}
               />
-            ) : (
-              <Lobby
-                decks={decks}
-                lang={lang}
-                beginnerHelp={beginnerHelp}
-                onToggleBeginnerHelp={setBeginnerHelp}
-                onStart={startDuel}
-                totalCards={totalCards}
-              />
-            ))}
+            </div>
+          )}
+          {tab === 'duel' && !duelState && (
+            <Lobby
+              decks={decks}
+              lang={lang}
+              beginnerHelp={beginnerHelp}
+              onToggleBeginnerHelp={setBeginnerHelp}
+              onStart={startDuel}
+              totalCards={totalCards}
+            />
+          )}
 
           {tab === 'decks' && (
             <DeckBuilder

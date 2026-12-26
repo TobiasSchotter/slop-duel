@@ -140,6 +140,7 @@ export interface Prompt {
     | 'sum'
     | 'sort'
     | 'counter'
+    | 'rps'
     | 'announce';
   player: number;
   title_de: string;
@@ -157,10 +158,12 @@ export interface Prompt {
   place_count?: number;
   place_mask?: number;
   counter_type?: number;
+  counter_name?: string;
   counter_count?: number;
   can_to_bp?: boolean;
   can_to_m2?: boolean;
   can_to_ep?: boolean;
+  can_shuffle?: boolean;
   summons?: PromptCard[];
   spsummons?: PromptCard[];
   repos?: PromptCard[];
@@ -171,6 +174,7 @@ export interface Prompt {
   cards?: PromptCard[];
   options?: PromptOption[];
   announce_bit?: number;
+  announce_opcodes?: string[];
   numbers?: number[];
 }
 
@@ -217,6 +221,7 @@ export const LOC = {
   GRAVE: 0x10,
   REMOVED: 0x20,
   EXTRA: 0x40,
+  OVERLAY: 0x80,
 } as const;
 
 export const POS = {

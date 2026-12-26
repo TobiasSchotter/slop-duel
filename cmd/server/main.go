@@ -78,6 +78,7 @@ func main() {
 	// API routes (protected when SITE_PASSCODE is set)
 	mux.HandleFunc("GET /api/cards/search", srv.auth(srv.handleCardSearch))
 	mux.HandleFunc("POST /api/cards/batch", srv.auth(srv.handleCardBatch))
+	mux.HandleFunc("POST /api/cards/declarable", srv.auth(srv.handleCardDeclarable))
 	mux.HandleFunc("GET /api/cards/{id}", srv.auth(srv.handleCardGet))
 	mux.HandleFunc("GET /api/cards/{id}/art", srv.auth(srv.handleCardArt))
 	mux.HandleFunc("GET /api/archetypes", srv.auth(srv.handleArchetypes))
@@ -241,6 +242,27 @@ func (s *Server) handleCardBatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"cards": s.cat.GetBatch(req.IDs)})
+}
+
+func (s *Server) handleCardDeclarable(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Query     string   `json:"q"`
+		Opcodes   []string `json:"opcodes"`
+		Preferred []uint32 `json:"preferred"`
+		Limit     int      `json:"limit"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	ops := make([]uint64, 0, len(req.Opcodes))
+	for _, sOp := range req.Opcodes {
+		if v, err := strconv.ParseUint(sOp, 0, 64); err == nil {
+			ops = append(ops, v)
+		}
+	}
+	cards := s.cat.FindDeclarableCards(req.Query, ops, req.Preferred, req.Limit)
+	writeJSON(w, http.StatusOK, map[string]any{"cards": cards})
 }
 
 func (s *Server) handleCardGet(w http.ResponseWriter, r *http.Request) {

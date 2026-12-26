@@ -39,6 +39,7 @@ interface Props {
   state: BoardState;
   lang: Lang;
   beginnerHelp: boolean;
+  shortcutsDisabled?: boolean;
   onAction: (action: HumanActionPayload) => void;
   onUndo: () => void;
   onUpdateSettings: (patch: { speed?: string; paused?: boolean; chain_mode?: string }) => void;
@@ -56,12 +57,14 @@ interface CardActionOpt {
   accent: string;
   code?: number;
   copies?: number;
+  effectText?: string;
 }
 
 export const DuelArena: React.FC<Props> = ({
   state,
   lang,
   beginnerHelp,
+  shortcutsDisabled = false,
   onAction,
   onUndo,
   onUpdateSettings,
@@ -193,12 +196,17 @@ export const DuelArena: React.FC<Props> = ({
 
   useEffect(() => {
     setFieldSelected([]);
+    setActionMenu(null);
   }, [prompt]);
+
+  const triggerCoachRef = useRef<(q?: string) => void>(() => {});
 
   // Global keyboard controls for board, action menu, on-board targeting & quick shortcuts
   useEffect(() => {
+    if (shortcutsDisabled) return;
     const onKey = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
@@ -211,7 +219,7 @@ export const DuelArena: React.FC<Props> = ({
           setActionMenu(null);
           return;
         }
-        if (k === 'enter' && actionMenu.actions[0]) {
+        if (k === 'enter' && tag !== 'BUTTON' && actionMenu.actions[0]) {
           e.preventDefault();
           const a = actionMenu.actions[0];
           setActionMenu(null);
@@ -240,7 +248,15 @@ export const DuelArena: React.FC<Props> = ({
 
       // 3. Direct on-board targeting mode: Enter confirms, Esc cancels/undoes
       if (fieldTargetMode && prompt) {
-        if (k === 'enter' && fieldSelected.length >= (prompt.min || 1)) {
+        const minReq = prompt.min ?? 1;
+        const fieldTotal =
+          prompt.kind === 'tribute'
+            ? fieldSelected.reduce((acc, idx) => {
+                const c = (prompt.cards || []).find((x) => x.index === idx);
+                return acc + (c?.tribute_val || 1);
+              }, 0)
+            : fieldSelected.length;
+        if (k === 'enter' && tag !== 'BUTTON' && fieldTotal >= minReq) {
           e.preventDefault();
           onAction({ indices: fieldSelected });
           setFieldSelected([]);
@@ -287,16 +303,20 @@ export const DuelArena: React.FC<Props> = ({
       } else if ((k === 'z' || k === 'u') && state.can_undo) {
         e.preventDefault();
         onUndo();
-      } else if (k === ' ') {
+      } else if (k === ' ' && tag !== 'BUTTON') {
         e.preventDefault();
-        if (state.paused) onStepBot();
-        else onUpdateSettings({ paused: true });
+        if (state.paused) {
+          if (state.turn_player === 1) onStepBot();
+          else onUpdateSettings({ paused: false });
+        } else {
+          onUpdateSettings({ paused: true });
+        }
       } else if (k === 'r') {
         e.preventDefault();
         onOpenRules();
       } else if (k === 'c' && !coachLoading) {
         e.preventDefault();
-        triggerCoach(
+        triggerCoachRef.current(
           lang === 'de'
             ? 'Was ist mein bester nächster Zug? Sag mir genau, welche Karte und welchen Button ich klicken soll.'
             : 'What is my best next move? Tell me the exact card and button to click.',
@@ -307,6 +327,7 @@ export const DuelArena: React.FC<Props> = ({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [
+    shortcutsDisabled,
     actionMenu,
     pileModal,
     fieldTargetMode,
@@ -314,6 +335,7 @@ export const DuelArena: React.FC<Props> = ({
     prompt,
     state.can_undo,
     state.paused,
+    state.turn_player,
     coachLoading,
     lang,
     onAction,
@@ -350,7 +372,18 @@ export const DuelArena: React.FC<Props> = ({
 
     if (prompt.kind === 'idle') {
       (prompt.summons || []).forEach((c) => push(c, 'summon', t('summon', lang), 'bg-amber-500 text-obsidian'));
-      (prompt.spsummons || []).forEach((c) => push(c, 'spsummon', t('spsummon', lang), 'bg-cyan-400 text-obsidian'));
+      (prompt.spsummons || []).forEach((c) =>
+        push(
+          c,
+          'spsummon',
+          c.location === LOC.SZONE
+            ? lang === 'de'
+              ? 'Pendelbeschwören'
+              : 'Pendulum Summon'
+            : t('spsummon', lang),
+          'bg-cyan-400 text-obsidian',
+        ),
+      );
       (prompt.activates || []).forEach((c) =>
         push(
           c,
@@ -363,11 +396,16 @@ export const DuelArena: React.FC<Props> = ({
       (prompt.ssets || []).forEach((c) => push(c, 'sset', t('sset', lang), 'bg-slate-700 text-white'));
       (prompt.repos || []).forEach((c) => push(c, 'reposition', t('reposition', lang), 'bg-sky-500 text-obsidian'));
     } else if (prompt.kind === 'battle') {
+      const oppHasMonsters = state.players[1].mzone.some((m) => m !== null);
       (prompt.attacks || []).forEach((c) =>
         push(
           c,
           'attack',
-          c.direct_atk ? t('directAttack', lang) : t('attack', lang),
+          c.direct_atk && !oppHasMonsters
+            ? t('directAttack', lang)
+            : c.direct_atk
+              ? `${t('attack', lang)} / ${t('directAttack', lang)}`
+              : t('attack', lang),
           'bg-rose-500 text-white',
         ),
       );
@@ -381,20 +419,18 @@ export const DuelArena: React.FC<Props> = ({
       );
     }
     return map;
-  }, [prompt, lang]);
+  }, [prompt, lang, state.players]);
 
-  // Extra deck actions (spsummon / activate from LocationExtra)
+  // Extra deck, GY, Banished, and Deck pile actions (active in BOTH idle AND battle!)
   const extraDeckActions = useMemo(() => {
     const out: { card: PromptCard; cmd: string; label: string }[] = [];
     if (!prompt || prompt.player !== 0) return out;
-    if (prompt.kind === 'idle') {
-      (prompt.spsummons || [])
-        .filter((c) => c.location === LOC.EXTRA)
-        .forEach((c) => out.push({ card: c, cmd: 'spsummon', label: t('spsummon', lang) }));
-      (prompt.activates || [])
-        .filter((c) => c.location === LOC.EXTRA)
-        .forEach((c) => out.push({ card: c, cmd: 'activate', label: t('activate', lang) }));
-    }
+    (prompt.spsummons || [])
+      .filter((c) => c.location === LOC.EXTRA)
+      .forEach((c) => out.push({ card: c, cmd: 'spsummon', label: t('spsummon', lang) }));
+    (prompt.activates || [])
+      .filter((c) => c.location === LOC.EXTRA)
+      .forEach((c) => out.push({ card: c, cmd: 'activate', label: t('activate', lang) }));
     return out;
   }, [prompt, lang]);
 
@@ -410,13 +446,37 @@ export const DuelArena: React.FC<Props> = ({
     return out;
   }, [prompt, lang]);
 
+  const banishedActions = useMemo(() => {
+    const out: { card: PromptCard; cmd: string; label: string }[] = [];
+    if (!prompt || prompt.player !== 0) return out;
+    (prompt.activates || [])
+      .filter((c) => c.location === LOC.REMOVED)
+      .forEach((c) => out.push({ card: c, cmd: 'activate', label: t('activate', lang) }));
+    (prompt.spsummons || [])
+      .filter((c) => c.location === LOC.REMOVED)
+      .forEach((c) => out.push({ card: c, cmd: 'spsummon', label: t('spsummon', lang) }));
+    return out;
+  }, [prompt, lang]);
+
+  const deckActions = useMemo(() => {
+    const out: { card: PromptCard; cmd: string; label: string }[] = [];
+    if (!prompt || prompt.player !== 0) return out;
+    (prompt.activates || [])
+      .filter((c) => c.location === LOC.DECK)
+      .forEach((c) => out.push({ card: c, cmd: 'activate', label: t('activate', lang) }));
+    (prompt.spsummons || [])
+      .filter((c) => c.location === LOC.DECK)
+      .forEach((c) => out.push({ card: c, cmd: 'spsummon', label: t('spsummon', lang) }));
+    return out;
+  }, [prompt, lang]);
+
   const openPileActions = (
     title: string,
     pileActions: { card: PromptCard; cmd: string; label: string }[],
     allCards: CardView[],
     accent: string,
   ) => {
-    // Deduplicate identical card copies + cmd so 3x Utopia shows cleanly as 1 card with ×3 badge!
+    // Deduplicate identical card copies + cmd + effect so 3x Utopia shows cleanly as 1 card with ×3 badge!
     const grouped: CardActionOpt[] = [];
     const seen = new Map<string, CardActionOpt>();
     for (const a of pileActions) {
@@ -432,6 +492,7 @@ export const DuelArena: React.FC<Props> = ({
           accent,
           code: a.card.code,
           copies: 1,
+          effectText: a.card.effect_text || undefined,
         };
         seen.set(key, opt);
         grouped.push(opt);
@@ -455,11 +516,17 @@ export const DuelArena: React.FC<Props> = ({
     if (fieldTargetMode && prompt) {
       const target = targetByKey.get(key);
       if (!target) return;
-      const min = prompt.min || 1;
-      const max = prompt.max || 1;
+      const min = prompt.min ?? 1;
+      const max = prompt.max ?? 1;
       if (fieldSelected.includes(target.index)) {
-        // Clicking an already-selected single target confirms immediately for snappy Master-Duel feel!
-        if (fieldSelected.length >= min && max === 1) {
+        const curTotal =
+          prompt.kind === 'tribute'
+            ? fieldSelected.reduce((acc, idx) => {
+                const c = (prompt.cards || []).find((x) => x.index === idx);
+                return acc + (c?.tribute_val || 1);
+              }, 0)
+            : fieldSelected.length;
+        if (curTotal >= min && max === 1) {
           onAction({ indices: fieldSelected });
           setFieldSelected([]);
           return;
@@ -598,7 +665,7 @@ export const DuelArena: React.FC<Props> = ({
                   : isOpp
                     ? 'border-rose-900/70'
                     : 'border-slate-600/80'
-          } ${isDef ? 'rotate-90 scale-90' : ''} bg-slate-900`}
+          } ${isDef ? 'rotate-90 scale-[0.72]' : ''} bg-slate-900`}
         >
           {isFaceDown ? (
             !isOpp && cv.code > 0 ? (
@@ -634,7 +701,7 @@ export const DuelArena: React.FC<Props> = ({
               isOpp ? 'bg-rose-600 text-white' : 'bg-cyan-600 text-obsidian'
             }`}
           >
-            {isOpp ? 'ZIEL' : 'EIGEN'}
+            {isOpp ? (lang === 'de' ? 'ZIEL' : 'TARGET') : lang === 'de' ? 'EIGEN' : 'OWN'}
           </span>
         )}
         {isMonster && !isFaceDown && (
@@ -650,7 +717,7 @@ export const DuelArena: React.FC<Props> = ({
           </div>
         )}
         {cv.overlays && cv.overlays.length > 0 && (
-          <span className="absolute -top-1 -right-1 px-1 rounded-full bg-amber-500 text-obsidian text-[8px] font-black">
+          <span className="absolute -top-1 -left-1 px-1 rounded-full bg-amber-500 text-obsidian text-[8px] font-black">
             ×{cv.overlays.length}
           </span>
         )}
@@ -658,8 +725,20 @@ export const DuelArena: React.FC<Props> = ({
     );
   };
 
+  triggerCoachRef.current = triggerCoach;
+
+  const fieldTargetMin = prompt?.min ?? 1;
+  const fieldTargetMax = prompt?.max ?? 1;
+  const fieldTargetTotal =
+    prompt?.kind === 'tribute'
+      ? fieldSelected.reduce((acc, idx) => {
+          const c = (prompt.cards || []).find((x) => x.index === idx);
+          return acc + (c?.tribute_val || 1);
+        }, 0)
+      : fieldSelected.length;
+
   return (
-    <div className="h-[calc(100vh-44px)] flex flex-col overflow-hidden bg-obsidian">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-obsidian">
       {/* Top Control & Status Strip */}
       <div className="px-3 py-1.5 bg-abyss border-b border-borderline flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-2">
@@ -799,9 +878,24 @@ export const DuelArena: React.FC<Props> = ({
 
           <button
             onClick={() => setMobilePanel(mobilePanel === 'inspector' ? 'none' : 'inspector')}
-            className="lg:hidden px-2 py-1 rounded-lg bg-panel border border-borderline text-cyanfx"
+            className={`lg:hidden px-2 py-1 rounded-lg border ${
+              mobilePanel === 'inspector'
+                ? 'bg-cyan-500/20 border-cyanfx text-cyan-200'
+                : 'bg-panel border-borderline text-cyanfx'
+            }`}
           >
             Info
+          </button>
+
+          <button
+            onClick={() => setMobilePanel(mobilePanel === 'log' ? 'none' : 'log')}
+            className={`lg:hidden px-2 py-1 rounded-lg border ${
+              mobilePanel === 'log'
+                ? 'bg-amber-500/20 border-gold text-gold'
+                : 'bg-panel border-borderline text-gold'
+            }`}
+          >
+            Coach
           </button>
 
           <button
@@ -887,10 +981,10 @@ export const DuelArena: React.FC<Props> = ({
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <span className="font-mono text-[11px] text-gold font-bold">
-                  {fieldSelected.length}/{prompt.min || 1}
+                  {fieldTargetTotal}/{fieldTargetMin === fieldTargetMax ? fieldTargetMin : `${fieldTargetMin}–${fieldTargetMax}`}
                 </span>
                 <button
-                  disabled={fieldSelected.length < (prompt.min || 1)}
+                  disabled={fieldTargetTotal < fieldTargetMin}
                   onClick={() => {
                     onAction({ indices: fieldSelected });
                     setFieldSelected([]);
@@ -1034,8 +1128,15 @@ export const DuelArena: React.FC<Props> = ({
               <PileBox
                 label="RMV"
                 count={p0.banished.length}
+                glow={banishedActions.length > 0}
                 accent="border-cyan-800/60 text-cyan-400"
-                onClick={() => setPileModal({ title: t('banished', lang), cards: p0.banished })}
+                onClick={() => {
+                  if (banishedActions.length > 0) {
+                    openPileActions(t('banished', lang), banishedActions, p0.banished, 'bg-cyan-400 text-obsidian');
+                  } else {
+                    setPileModal({ title: t('banished', lang), cards: p0.banished });
+                  }
+                }}
               />
             </div>
 
@@ -1052,7 +1153,7 @@ export const DuelArena: React.FC<Props> = ({
               <PileBox
                 label="GY"
                 count={p0.grave.length}
-                glow={gyActions.length > 0 && beginnerHelp}
+                glow={gyActions.length > 0}
                 accent="border-amber-600/70 text-amber-300"
                 onClick={() => {
                   if (gyActions.length > 0) {
@@ -1069,7 +1170,7 @@ export const DuelArena: React.FC<Props> = ({
               <PileBox
                 label="EXTRA"
                 count={p0.extra_count}
-                glow={extraDeckActions.length > 0 && beginnerHelp}
+                glow={extraDeckActions.length > 0}
                 accent="border-purple-500/70 text-purple-300"
                 onClick={() => {
                   if (extraDeckActions.length > 0) {
@@ -1084,7 +1185,17 @@ export const DuelArena: React.FC<Props> = ({
                   {renderSlot(p0.szone[seq], seq === 0 || seq === 4 ? 'P/ST' : 'S/T', false, false)}
                 </div>
               ))}
-              <PileBox label="DECK" count={p0.deck_count} accent="border-slate-600 text-slate-300" />
+              <PileBox
+                label="DECK"
+                count={p0.deck_count}
+                glow={deckActions.length > 0}
+                accent="border-slate-600 text-slate-300"
+                onClick={
+                  deckActions.length > 0
+                    ? () => openPileActions('Deck', deckActions, [], 'bg-amber-400 text-obsidian')
+                    : undefined
+                }
+              />
             </div>
           </div>
 
@@ -1143,6 +1254,26 @@ export const DuelArena: React.FC<Props> = ({
                     <Layers className="w-3 h-3" /> Extra Deck ({extraDeckActions.length})
                   </button>
                 )}
+                {gyActions.length > 0 && (
+                  <button
+                    onClick={() =>
+                      openPileActions(t('graveyard', lang), gyActions, p0.grave, 'bg-emerald-400 text-obsidian')
+                    }
+                    className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400 text-amber-200 text-[11px] font-bold playable-glow"
+                  >
+                    GY ({gyActions.length})
+                  </button>
+                )}
+                {banishedActions.length > 0 && (
+                  <button
+                    onClick={() =>
+                      openPileActions(t('banished', lang), banishedActions, p0.banished, 'bg-cyan-400 text-obsidian')
+                    }
+                    className="px-2 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-400 text-cyan-200 text-[11px] font-bold playable-glow"
+                  >
+                    RMV ({banishedActions.length})
+                  </button>
+                )}
               </div>
 
               {/* Phase Transitions */}
@@ -1180,8 +1311,9 @@ export const DuelArena: React.FC<Props> = ({
               </div>
             </div>
 
-            {/* Player Hand Fan — larger cards + crystal-clear action badge so you know WHY a card glows! */}
-            <div className="flex items-end justify-center gap-2 overflow-x-auto h-[96px] sm:h-[108px] pt-2 pb-0.5">
+            {/* Player Hand Fan — w-max mx-auto prevents left-edge clipping on 7+ card hands & pt-3 prevents badge clipping! */}
+            <div className="overflow-x-auto pt-3 pb-0.5">
+              <div className="flex items-end gap-2 w-max mx-auto px-2 h-[88px] sm:h-[100px]">
               {p0.hand.map((c) => {
                 const key = `${c.controller}:${c.location}:${c.sequence}`;
                 const acts = !fieldTargetMode ? actionsByKey.get(key) || [] : [];
@@ -1228,11 +1360,13 @@ export const DuelArena: React.FC<Props> = ({
                         }`}
                       >
                         {badgeText}
+                        {acts.length > 1 ? ` +${acts.length - 1}` : ''}
                       </span>
                     )}
                   </button>
                 );
               })}
+              </div>
             </div>
             {beginnerHelp && (
               <div className="flex flex-wrap justify-center gap-x-3 gap-y-0.5 text-[10px] text-slate-400 leading-none pb-0.5">
@@ -1260,6 +1394,7 @@ export const DuelArena: React.FC<Props> = ({
               prompt={prompt}
               state={state}
               lang={lang}
+              shortcutsDisabled={shortcutsDisabled}
               onInspect={(code) => setInspectCard({ code })}
               onSubmit={onAction}
               onUndo={onUndo}
@@ -1541,6 +1676,9 @@ export const DuelArena: React.FC<Props> = ({
                       <div className="text-[10px] font-bold text-cyanfx">
                         {a.cmd === 'spsummon' ? t('spsummon', lang) : t('activate', lang)}
                       </div>
+                      {a.effectText && (
+                        <div className="text-[9px] text-slate-300 leading-tight line-clamp-2">{a.effectText}</div>
+                      )}
                     </button>
                   ))}
                 </div>
@@ -1648,6 +1786,82 @@ export const DuelArena: React.FC<Props> = ({
                 onOpenRules={onOpenRules}
               />
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile KI-Coach & Duel Log Drawer */}
+      {mobilePanel === 'log' && (
+        <div className="lg:hidden fixed inset-0 z-30 bg-black/60 flex justify-end" onClick={() => setMobilePanel('none')}>
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-[90vw] max-w-sm h-full bg-panel border-l border-borderline flex flex-col"
+          >
+            <div className="px-3 py-2.5 bg-abyss border-b border-borderline flex justify-between items-center">
+              <div className="flex items-center gap-2 text-xs font-bold">
+                <button
+                  onClick={() => setRightTab('coach')}
+                  className={rightTab === 'coach' ? 'text-cyan-300' : 'text-slate-400'}
+                >
+                  ✨ {lang === 'de' ? 'KI-Coach' : 'AI Coach'}
+                </button>
+                <span className="text-slate-600">|</span>
+                <button
+                  onClick={() => setRightTab('log')}
+                  className={rightTab === 'log' ? 'text-gold' : 'text-slate-400'}
+                >
+                  {t('duelLog', lang)} ({(state.recent_logs || []).length})
+                </button>
+              </div>
+              <button onClick={() => setMobilePanel('none')}><X className="w-4 h-4" /></button>
+            </div>
+            {rightTab === 'coach' ? (
+              <div className="flex-1 flex flex-col min-h-0 p-2.5 gap-2">
+                <button
+                  disabled={coachLoading}
+                  onClick={() =>
+                    triggerCoach(
+                      lang === 'de'
+                        ? 'Was ist mein bester nächster Zug? Sag mir genau, welche Karte und welchen Button ich klicken soll.'
+                        : 'What is my best next move? Tell me the exact card and button to click.',
+                    )
+                  }
+                  className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-cyan-600/35 to-amber-500/25 border border-cyan-500/50 text-cyan-100 text-xs font-bold flex items-center justify-center gap-1.5"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-gold" />
+                  {lang === 'de' ? 'Was soll ich jetzt tun?' : 'What should I do now?'}
+                </button>
+                <div className="flex-1 overflow-y-auto space-y-2 text-xs">
+                  {coachLoading && (
+                    <div className="rounded-xl bg-cyan-950/50 border border-cyan-500/50 p-2.5 flex items-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-gold shrink-0" />
+                      <span className="text-cyan-100">{lang === 'de' ? 'KI-Coach denkt nach…' : 'AI Coach thinking…'}</span>
+                    </div>
+                  )}
+                  {coachHistory.map((item) => (
+                    <div key={item.id} className="rounded-xl bg-abyss border border-borderline p-2.5 space-y-1">
+                      <div className="text-[10px] text-slate-400">
+                        #{item.id} • {t('turn', lang)} {item.turn} • {item.time}
+                      </div>
+                      <div className="text-cyan-200 font-semibold whitespace-pre-wrap leading-relaxed">{item.a}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5 text-xs">
+                {[...(state.recent_logs || [])].reverse().map((l) => (
+                  <div
+                    key={l.id}
+                    onClick={() => l.card_code && setInspectCard({ code: l.card_code })}
+                    className="px-2 py-1.5 rounded-lg border border-borderline/60 bg-abyss/70 text-slate-200"
+                  >
+                    <span className="text-[10px] font-mono text-slate-500 mr-1.5">T{l.turn} {l.phase}</span>
+                    {lang === 'de' ? l.text_de : l.text_en}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

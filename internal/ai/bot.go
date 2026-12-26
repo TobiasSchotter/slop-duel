@@ -96,8 +96,10 @@ func (b *Bot) Decide(p *duel.Prompt, state *duel.BoardState) (resp []byte, noteD
 		return ocgcore.RespSortDefault(), "Der Bot behält die Standardreihenfolge bei.", "Bot keeps the default order."
 	case "counter":
 		return b.decideCounter(p)
+	case "rps":
+		return ocgcore.RespInt32(int32(1 + b.rng.Intn(3))), "Der Bot wählt Schere, Stein oder Papier.", "Bot chooses Rock, Paper, or Scissors."
 	case "announce":
-		return b.decideAnnounce(p)
+		return b.decideAnnounce(p, state)
 	default:
 		return ocgcore.RespInt32(0), "Der Bot führt eine Aktion aus.", "Bot performs an action."
 	}
@@ -334,6 +336,15 @@ func (b *Bot) decideBattle(p *duel.Prompt, state *duel.BoardState) ([]byte, stri
 		if p.CanToM2 {
 			return ocgcore.RespBattleCmd(2, 0), "Der Bot wechselt in Main Phase 2.", "Bot enters Main Phase 2."
 		}
+		if p.CanToEP {
+			return ocgcore.RespBattleCmd(3, 0), "Der Bot beendet die Battle Phase.", "Bot ends the Battle Phase."
+		}
+		if len(p.Attacks) > 0 {
+			return ocgcore.RespBattleCmd(1, p.Attacks[0].Index), "Der Bot muss angreifen.", "Bot must attack."
+		}
+		if len(p.Activates) > 0 {
+			return ocgcore.RespBattleCmd(0, p.Activates[0].Index), "", ""
+		}
 		return ocgcore.RespBattleCmd(3, 0), "Der Bot beendet die Battle Phase.", "Bot ends the Battle Phase."
 	}
 
@@ -387,6 +398,29 @@ func (b *Bot) decideBattle(p *duel.Prompt, state *duel.BoardState) ([]byte, stri
 		return ocgcore.RespBattleCmd(2, 0),
 			"Der Bot wechselt in Main Phase 2.",
 			"Bot enters Main Phase 2."
+	}
+	if p.CanToEP {
+		return ocgcore.RespBattleCmd(3, 0),
+			"Der Bot beendet seinen Spielzug.",
+			"Bot ends its turn."
+	}
+	// Mandatory attack (e.g. Sangenpai Transcendent Dragion disables both CanToM2 and CanToEP!)
+	if len(p.Attacks) > 0 {
+		pick := p.Attacks[0]
+		bestATK := b.liveATK(state, pick.Controller, pick.Sequence, pick.Code)
+		for _, a := range p.Attacks[1:] {
+			if atk := b.liveATK(state, a.Controller, a.Sequence, a.Code); atk > bestATK {
+				bestATK = atk
+				pick = a
+			}
+		}
+		b.lastAttackerATK = bestATK
+		return ocgcore.RespBattleCmd(1, pick.Index),
+			fmt.Sprintf("Der Bot muss mit %s angreifen.", pick.NameDE),
+			fmt.Sprintf("Bot must attack with %s.", pick.NameEN)
+	}
+	if len(p.Activates) > 0 {
+		return ocgcore.RespBattleCmd(0, p.Activates[0].Index), "", ""
 	}
 	return ocgcore.RespBattleCmd(3, 0),
 		"Der Bot beendet seinen Spielzug.",
@@ -624,17 +658,14 @@ func (b *Bot) decidePlace(p *duel.Prompt) ([]byte, string, string) {
 	for _, seq := range []uint8{2, 1, 3, 0, 4, 5, 6} {
 		tryBit(uint32(seq), p.Player, uint8(ocgcore.LocationMZone), seq)
 	}
-	for _, seq := range []uint8{2, 1, 3, 0, 4} {
-		tryBit(8+uint32(seq), p.Player, uint8(ocgcore.LocationSZone), seq)
-	}
-	for _, seq := range []uint8{6, 7} {
+	for _, seq := range []uint8{2, 1, 3, 0, 4, 5, 6, 7} {
 		tryBit(8+uint32(seq), p.Player, uint8(ocgcore.LocationSZone), seq)
 	}
 	opp := 1 - p.Player
 	for _, seq := range []uint8{2, 1, 3, 0, 4, 5, 6} {
 		tryBit(16+uint32(seq), opp, uint8(ocgcore.LocationMZone), seq)
 	}
-	for _, seq := range []uint8{2, 1, 3, 0, 4} {
+	for _, seq := range []uint8{2, 1, 3, 0, 4, 5, 6, 7} {
 		tryBit(24+uint32(seq), opp, uint8(ocgcore.LocationSZone), seq)
 	}
 	return ocgcore.RespPlace(picks),
@@ -722,25 +753,87 @@ func (b *Bot) decideSum(p *duel.Prompt) ([]byte, string, string) {
 				"Bot selects summoning material."
 		}
 	} else {
-		// At-least mode (Ritual): smallest subset whose max sum >= target without excess card
-		var chosen []uint32
-		baseSum := mustSums[0]
-		for _, c := range selectable {
-			chosen = append(chosen, c.Index)
-			o1 := int(c.SumParam & 0xffff)
-			o2 := int(c.SumParam >> 16)
-			if o2 > o1 {
-				baseSum += o2
-			} else {
-				baseSum += o1
+		// At-least mode (Ritual / SelectWithSumGreater):
+		// Mirror ocgcore playerop.cpp:844-869 exact check: sum_max >= target AND sum_max - min_removable < target!
+		checkGreater := func(picked []duel.PromptCard) bool {
+			if len(picked) < minC {
+				return false
 			}
-			if baseSum >= target {
-				break
+			mx := 0
+			mn := int(1 << 30)
+			for _, mp := range mustParams {
+				o1 := int(mp & 0xffff)
+				o2 := int(mp >> 16)
+				if o2 > o1 {
+					mx += o2
+				} else {
+					mx += o1
+				}
+			}
+			for _, c := range picked {
+				o1 := int(c.SumParam & 0xffff)
+				o2 := int(c.SumParam >> 16)
+				hi, lo := o1, o1
+				if o2 > 0 {
+					if o2 > hi {
+						hi = o2
+					}
+					if o2 < lo {
+						lo = o2
+					}
+				}
+				mx += hi
+				if lo < mn {
+					mn = lo
+				}
+			}
+			if mx < target {
+				return false
+			}
+			if len(picked) > minC && mn < int(1<<30) && mx-mn >= target {
+				return false
+			}
+			return true
+		}
+
+		// Search smallest valid subset (up to 16 cards)
+		var result []uint32
+		var dfs func(pos int, cur []duel.PromptCard) bool
+		dfs = func(pos int, cur []duel.PromptCard) bool {
+			if len(cur) > 0 && checkGreater(cur) {
+				result = make([]uint32, len(cur))
+				for i, c := range cur {
+					result[i] = c.Index
+				}
+				return true
+			}
+			if pos >= len(selectable) || len(cur) >= 8 {
+				return false
+			}
+			if dfs(pos+1, append(cur, selectable[pos])) {
+				return true
+			}
+			return dfs(pos+1, cur)
+		}
+		if dfs(0, nil) {
+			return ocgcore.RespSelectCards(result),
+				"Der Bot wählt Ritual-Tributmaterial.",
+				"Bot selects Ritual Tribute material."
+		}
+		// Fallback: greedy then prune redundant smallest card
+		var chosen []duel.PromptCard
+		for _, c := range selectable {
+			chosen = append(chosen, c)
+			if checkGreater(chosen) {
+				ids := make([]uint32, len(chosen))
+				for i, x := range chosen {
+					ids[i] = x.Index
+				}
+				return ocgcore.RespSelectCards(ids),
+					"Der Bot wählt Ritual-Tributmaterial.",
+					"Bot selects Ritual Tribute material."
 			}
 		}
-		return ocgcore.RespSelectCards(chosen),
-			"Der Bot wählt Ritual-Tributmaterial.",
-			"Bot selects Ritual Tribute material."
 	}
 
 	// Fallback
@@ -766,7 +859,7 @@ func (b *Bot) decideCounter(p *duel.Prompt) ([]byte, string, string) {
 		"Bot removes counters."
 }
 
-func (b *Bot) decideAnnounce(p *duel.Prompt) ([]byte, string, string) {
+func (b *Bot) decideAnnounce(p *duel.Prompt, state *duel.BoardState) ([]byte, string, string) {
 	switch p.Type {
 	case ocgcore.MsgAnnounceAttrib:
 		var chosen uint32
@@ -797,8 +890,39 @@ func (b *Bot) decideAnnounce(p *duel.Prompt) ([]byte, string, string) {
 	case ocgcore.MsgAnnounceNumber:
 		return ocgcore.RespInt32(0), "Der Bot wählt eine Zahl.", "Bot chooses a number."
 	case ocgcore.MsgAnnounceCard:
-		// Blue-Eyes White Dragon fallback
-		return ocgcore.RespInt32(89631139), "Der Bot nennt eine Karte.", "Bot declares a card."
+		// Evaluate ocgcore's RPN filter (Mind Scan, Crossout Designator, Prohibition, Black Goat Laughs)
+		var preferred []uint32
+		if state != nil {
+			opp := 1 - p.Player
+			for _, m := range state.Players[opp].MZone {
+				if m != nil && m.Code != 0 {
+					preferred = append(preferred, m.Code)
+				}
+			}
+			for _, st := range state.Players[opp].SZone {
+				if st != nil && st.Code != 0 {
+					preferred = append(preferred, st.Code)
+				}
+			}
+			for _, g := range state.Players[opp].Grave {
+				if g.Code != 0 {
+					preferred = append(preferred, g.Code)
+				}
+			}
+			for _, h := range state.Players[p.Player].Hand {
+				if h.Code != 0 {
+					preferred = append(preferred, h.Code)
+				}
+			}
+		}
+		if b.cat != nil {
+			if cands := b.cat.FindDeclarableCards("", p.AnnounceOpcodes, preferred, 1); len(cands) > 0 {
+				return ocgcore.RespInt32(int32(cands[0].ID)),
+					fmt.Sprintf("Der Bot sagt „%s“ an.", cands[0].NameDE),
+					fmt.Sprintf("Bot declares \"%s\".", cands[0].NameEN)
+			}
+		}
+		return ocgcore.RespInt32(14558127), "Der Bot nennt eine Karte.", "Bot declares a card."
 	default:
 		return ocgcore.RespInt32(0), "", ""
 	}

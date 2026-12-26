@@ -25,8 +25,8 @@ export const PSCT_GLOSSARY: GlossaryTerm[] = [
   },
   {
     key: 'target',
-    patternsDE: ['wähle', 'Wähle', 'als Ziel'],
-    patternsEN: ['target', 'Target'],
+    patternsDE: ['wählen', 'wählt', 'wähle', 'Wähle', 'gewählt', 'als Ziel'],
+    patternsEN: ['targeting', 'targeted', 'targets', 'target', 'Target'],
     titleDE: 'Wählen (Targeting)',
     titleEN: 'Targeting',
     bodyDE:
@@ -36,8 +36,8 @@ export const PSCT_GLOSSARY: GlossaryTerm[] = [
   },
   {
     key: 'banish',
-    patternsDE: ['verbanne', 'verbannen', 'verbannt'],
-    patternsEN: ['banish', 'Banish', 'banished'],
+    patternsDE: ['verbannen', 'verbannten', 'verbannte', 'verbannt', 'verbanne'],
+    patternsEN: ['banishing', 'banished', 'banish', 'Banish'],
     titleDE: 'Verbannen (Aus dem Spiel entfernen)',
     titleEN: 'Banish (Remove from Play)',
     bodyDE:
@@ -69,8 +69,8 @@ export const PSCT_GLOSSARY: GlossaryTerm[] = [
   },
   {
     key: 'tribute',
-    patternsDE: ['als Tribut anbieten', 'Tributbeschwörung', 'Tribut'],
-    patternsEN: ['Tribute Summon', 'Tribute'],
+    patternsDE: ['als Tribut anbieten', 'Tributbeschwörung', 'Tributen', 'Tribute', 'Tribut'],
+    patternsEN: ['Tribute Summon', 'Tributing', 'Tributed', 'Tributes', 'Tribute'],
     titleDE: 'Tribut',
     titleEN: 'Tribute',
     bodyDE:
@@ -80,8 +80,8 @@ export const PSCT_GLOSSARY: GlossaryTerm[] = [
   },
   {
     key: 'negate',
-    patternsDE: ['annulliere', 'annulliert', 'Annulliere'],
-    patternsEN: ['negate', 'Negate', 'negated'],
+    patternsDE: ['annullieren', 'annulliert', 'annulliere', 'Annulliere'],
+    patternsEN: ['negating', 'negated', 'negates', 'negate', 'Negate'],
     titleDE: 'Annullieren (Negate)',
     titleEN: 'Negate',
     bodyDE:
@@ -113,8 +113,8 @@ export const PSCT_GLOSSARY: GlossaryTerm[] = [
   },
   {
     key: 'special_summon',
-    patternsDE: ['Spezialbeschwörung'],
-    patternsEN: ['Special Summon'],
+    patternsDE: ['Spezialbeschwörungen', 'Spezialbeschwörung'],
+    patternsEN: ['Special Summoning', 'Special Summoned', 'Special Summon'],
     titleDE: 'Spezialbeschwörung',
     titleEN: 'Special Summon',
     bodyDE:
@@ -124,7 +124,7 @@ export const PSCT_GLOSSARY: GlossaryTerm[] = [
   },
   {
     key: 'tuner',
-    patternsDE: ['Empfänger'],
+    patternsDE: ['Empfänger-Monster', 'Empfängers', 'Empfänger'],
     patternsEN: ['Tuner'],
     titleDE: 'Empfänger (Tuner)',
     titleEN: 'Tuner',
@@ -135,8 +135,8 @@ export const PSCT_GLOSSARY: GlossaryTerm[] = [
   },
   {
     key: 'material',
-    patternsDE: ['Xyz-Material', 'abhängen', 'hänge'],
-    patternsEN: ['Xyz Material', 'detach'],
+    patternsDE: ['Xyz-Material', 'abgehängt', 'abhängst', 'abhängen', 'hänge'],
+    patternsEN: ['Xyz Material', 'detaching', 'detached', 'detach'],
     titleDE: 'Xyz-Material abhängen',
     titleEN: 'Detach Xyz Material',
     bodyDE:
@@ -161,108 +161,176 @@ export function tokenizePSCT(text: string, lang: Lang): TextSegment[] {
       entries.push({ pat, term });
     }
   }
-  // Match longest patterns first
+  // Match longest patterns first with Unicode word boundaries so "wähle" never splits "wählen" into "wähle n"!
   entries.sort((a, b) => b.pat.length - a.pat.length);
 
   const escaped = entries.map((e) => e.pat.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  const re = new RegExp(`(${escaped.join('|')})`, 'g');
+  const re = new RegExp(`(?<![\\p{L}\\p{N}])(${escaped.join('|')})(?![\\p{L}\\p{N}])`, 'gu');
 
-  const parts = text.split(re);
-  return parts
-    .filter((p) => p.length > 0)
-    .map((part) => {
-      const hit = entries.find((e) => e.pat === part);
-      return hit ? { text: part, term: hit.term } : { text: part };
-    });
+  const out: TextSegment[] = [];
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    const idx = m.index ?? 0;
+    const matchText = m[0];
+    if (idx > last) {
+      out.push({ text: text.slice(last, idx) });
+    }
+    const hit = entries.find((e) => e.pat === matchText);
+    out.push(hit ? { text: matchText, term: hit.term } : { text: matchText });
+    last = idx + matchText.length;
+  }
+  if (last < text.length) {
+    out.push({ text: text.slice(last) });
+  }
+  return out;
 }
 
 export interface CardBullet {
-  tag: 'material' | 'quick' | 'trigger' | 'effect' | 'limit';
+  tag: 'material' | 'pendulum' | 'quick' | 'trigger' | 'effect' | 'limit';
   labelDE: string;
   labelEN: string;
   condition?: string;
   body: string;
 }
 
+/** Finds the first occurrence of target char outside „...“ or "..." quotes (so "Nummer 39: Utopia" never splits on ':'). */
+function findOutsideQuotes(s: string, ch: string): number {
+  let inDeQuote = false;
+  let inEnQuote = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '„') {
+      inDeQuote = true;
+    } else if (c === '“') {
+      inDeQuote = false;
+    } else if (c === '"') {
+      inEnQuote = !inEnQuote;
+    } else if (c === ch && !inDeQuote && !inEnQuote) {
+      return i;
+    }
+  }
+  return -1;
+}
+
 /**
  * Deterministically breaks dense PSCT card walls-of-text into crisp, scannable bullet points
- * (summoning materials, quick effects, condition -> effect splits, and once-per-turn limits)
- * instantaneously for all 15,200+ cards!
+ * (summoning materials, Pendulum vs Monster sections, quick effects, condition -> effect splits,
+ * and once-per-turn limits) instantaneously for all 15,200+ cards!
  */
 export function parseCardBullets(text: string, isExtraDeck: boolean): CardBullet[] {
   if (!text) return [];
-  const rawLines = text
+
+  // Split Pendulum cards cleanly into [Pendulum] and [Monster] sections, stripping "---" divider lines
+  const lines = text
     .split(/\r?\n/)
     .map((l) => l.trim())
-    .filter(Boolean);
+    .filter((l) => l.length > 0 && !/^-{3,}$/.test(l));
 
-  const bullets: CardBullet[] = [];
-  let startIdx = 0;
-
-  // Extra Deck monsters put their summoning recipe on line 1 (e.g. "2 Monster der Stufe 4" or "1 Empfänger + 1+ Nicht-Empfänger")
-  if (isExtraDeck && rawLines.length > 1 && rawLines[0].length < 130 && !rawLines[0].startsWith('[')) {
-    bullets.push({
-      tag: 'material',
-      labelDE: 'Material',
-      labelEN: 'Materials',
-      body: rawLines[0],
-    });
-    startIdx = 1;
+  interface Section {
+    isPendulum: boolean;
+    lines: string[];
   }
+  const sections: Section[] = [];
+  let cur: Section = { isPendulum: false, lines: [] };
 
-  const rest = rawLines.slice(startIdx).join(' ');
-  // Split into sentences while respecting quotes and bullet symbols (●)
-  const rawSentences = rest
-    .replace(/●/g, '\n● ')
-    .split(/(?<=[.!?])\s+(?=[A-ZÄÖÜ„"●\[])|\n+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-
-  for (const s of rawSentences) {
-    // Pull "hard once per turn" restrictions into a compact Limit pill
-    if (
-      /^(Du kannst (jeden|diesen|nur 1)|You can only (use|activate))/i.test(s) &&
-      /(einmal pro Spielzug|once per turn)/i.test(s)
-    ) {
-      bullets.push({
-        tag: 'limit',
-        labelDE: 'Limit',
-        labelEN: 'Limit',
-        body: s
-          .replace(/Du kannst jeden Effekt von „[^“]+“ nur einmal pro Spielzug verwenden\.?/i, 'Jeder Effekt 1× pro Zug.')
-          .replace(/Du kannst diesen Effekt von „[^“]+“ nur einmal pro Spielzug verwenden\.?/i, 'Effekt 1× pro Zug.')
-          .replace(/You can only use each effect of "[^"]+" once per turn\.?/i, 'Each effect 1× per turn.'),
-      });
+  for (const line of lines) {
+    if (/^\[?\s*(Pendulum Effect|Pendel-?Effekt)\s*\]?$/i.test(line)) {
+      if (cur.lines.length > 0) sections.push(cur);
+      cur = { isPendulum: true, lines: [] };
       continue;
     }
+    if (/^\[?\s*(Monster Effect|Monster-?Effekt|Flavor Text)\s*\]?$/i.test(line)) {
+      if (cur.lines.length > 0) sections.push(cur);
+      cur = { isPendulum: false, lines: [] };
+      continue;
+    }
+    cur.lines.push(line);
+  }
+  if (cur.lines.length > 0) sections.push(cur);
 
-    const isQuick = /(Schnelleffekt|Quick Effect|Spielzug eines beliebigen Spielers|either player's turn)/i.test(s);
+  const bullets: CardBullet[] = [];
 
-    // Split PSCT "Condition / Cost : ; Effect" so the actual payoff stands out cleanly!
-    const semiIdx = s.indexOf(';');
-    const colonIdx = s.indexOf(':');
-    let condition: string | undefined;
-    let body = s;
-
-    if (semiIdx > 0 && semiIdx < s.length - 4) {
-      condition = s.slice(0, semiIdx).trim();
-      body = s.slice(semiIdx + 1).trim();
-    } else if (colonIdx > 0 && colonIdx < s.length - 4 && !s.startsWith('[')) {
-      condition = s.slice(0, colonIdx).trim();
-      body = s.slice(colonIdx + 1).trim();
+  for (const sec of sections) {
+    let startIdx = 0;
+    if (
+      !sec.isPendulum &&
+      isExtraDeck &&
+      sec.lines.length > 1 &&
+      sec.lines[0].length < 130 &&
+      !sec.lines[0].startsWith('[')
+    ) {
+      bullets.push({
+        tag: 'material',
+        labelDE: 'Material',
+        labelEN: 'Materials',
+        body: sec.lines[0],
+      });
+      startIdx = 1;
     }
 
-    if (body) {
-      body = body.charAt(0).toUpperCase() + body.slice(1);
-    }
+    const rest = sec.lines.slice(startIdx).join(' ');
+    // Split sentences without breaking German abbreviations ("z. B.", "d. h.", "Nr. 39", "bzw.")
+    const rawSentences = rest
+      .replace(/●/g, '\n● ')
+      .split(/(?<!\b(?:z|B|d|h|Nr|usw|bzw|inkl|ca|evtl|ggf|St)\.)(?<=[.!?])\s+(?=[A-ZÄÖÜ„"●\[])|\n+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
 
-    bullets.push({
-      tag: isQuick ? 'quick' : condition ? 'trigger' : 'effect',
-      labelDE: isQuick ? 'Schnell' : condition ? 'Effekt' : 'Passiv',
-      labelEN: isQuick ? 'Quick' : condition ? 'Effect' : 'Passive',
-      condition,
-      body,
-    });
+    for (const s of rawSentences) {
+      if (
+        /^(Du kannst (jeden|diesen|nur 1)|You can only (use|activate))/i.test(s) &&
+        /(einmal pro Spielzug|once per turn)/i.test(s)
+      ) {
+        bullets.push({
+          tag: 'limit',
+          labelDE: 'Limit',
+          labelEN: 'Limit',
+          body: s
+            .replace(/Du kannst jeden Effekt von „[^“]+“ nur einmal pro Spielzug verwenden\.?/i, 'Jeder Effekt 1× pro Zug.')
+            .replace(/Du kannst diesen Effekt von „[^“]+“ nur einmal pro Spielzug verwenden\.?/i, 'Effekt 1× pro Zug.')
+            .replace(/You can only use each effect of "[^"]+" once per turn\.?/i, 'Each effect 1× per turn.'),
+        });
+        continue;
+      }
+
+      const isQuick = /(Schnelleffekt|Quick Effect|Spielzug eines beliebigen Spielers|either player's turn)/i.test(s);
+
+      // Quote-aware PSCT split so "Nummer 39: Utopia" never splits on ':'
+      const semiIdx = findOutsideQuotes(s, ';');
+      const colonIdx = findOutsideQuotes(s, ':');
+      let condition: string | undefined;
+      let body = s;
+
+      if (semiIdx > 0 && semiIdx < s.length - 4) {
+        condition = s.slice(0, semiIdx).trim();
+        body = s.slice(semiIdx + 1).trim();
+      } else if (colonIdx > 0 && colonIdx < s.length - 4 && !s.startsWith('[')) {
+        condition = s.slice(0, colonIdx).trim();
+        body = s.slice(colonIdx + 1).trim();
+      }
+
+      if (body) {
+        body = body.charAt(0).toUpperCase() + body.slice(1);
+      }
+
+      if (sec.isPendulum) {
+        bullets.push({
+          tag: 'pendulum',
+          labelDE: 'Pendel',
+          labelEN: 'Pendulum',
+          condition,
+          body,
+        });
+      } else {
+        bullets.push({
+          tag: isQuick ? 'quick' : condition ? 'trigger' : 'effect',
+          labelDE: isQuick ? 'Schnell' : condition ? 'Effekt' : 'Passiv',
+          labelEN: isQuick ? 'Quick' : condition ? 'Effect' : 'Passive',
+          condition,
+          body,
+        });
+      }
+    }
   }
 
   return bullets;

@@ -85,29 +85,38 @@ type ResumeState struct {
 	Checkpoints []int        `json:"checkpoints"`
 }
 
+// ActivationStat tracks how many times a card was activated by a player (immune to the 80-entry log buffer).
+type ActivationStat struct {
+	Player    uint8  `json:"player"`
+	Code      uint32 `json:"code"`
+	DuelCount int    `json:"duel_count"`
+	TurnCount int    `json:"turn_count"`
+}
+
 // BoardState is the full synchronized state pushed to the UI over WebSocket.
 type BoardState struct {
-	Turn        int             `json:"turn"`
-	TurnPlayer  uint8           `json:"turn_player"`
-	Phase       uint16          `json:"phase"`
-	PhaseName   string          `json:"phase_name"`
-	Players     [2]PlayerBoard  `json:"players"`
-	Chain       []ChainLinkView `json:"chain"`
-	Prompt      *Prompt         `json:"prompt,omitempty"`
-	Winner      *int            `json:"winner,omitempty"` // nil while playing, 0=human, 1=bot, 2=draw
-	WinReasonDE string          `json:"win_reason_de,omitempty"`
-	WinReasonEN string          `json:"win_reason_en,omitempty"`
-	CanUndo     bool            `json:"can_undo"`
-	Difficulty  string          `json:"difficulty"`
-	Speed       string          `json:"speed"`
-	Paused      bool            `json:"paused"`
-	ChainMode   string          `json:"chain_mode"` // "auto", "on", "off"
-	Format      string          `json:"format"`     // "mr5", "classic"
-	BotNoteDE   string          `json:"bot_note_de,omitempty"`
-	BotNoteEN   string          `json:"bot_note_en,omitempty"`
-	LastEvent   *LogEntry       `json:"last_event,omitempty"`
-	RecentLogs  []LogEntry      `json:"recent_logs"`
-	Resume      *ResumeState    `json:"resume,omitempty"`
+	Turn            int              `json:"turn"`
+	TurnPlayer      uint8            `json:"turn_player"`
+	Phase           uint16           `json:"phase"`
+	PhaseName       string           `json:"phase_name"`
+	Players         [2]PlayerBoard   `json:"players"`
+	Chain           []ChainLinkView  `json:"chain"`
+	Prompt          *Prompt          `json:"prompt,omitempty"`
+	Winner          *int             `json:"winner,omitempty"` // nil while playing, 0=human, 1=bot, 2=draw
+	WinReasonDE     string           `json:"win_reason_de,omitempty"`
+	WinReasonEN     string           `json:"win_reason_en,omitempty"`
+	CanUndo         bool             `json:"can_undo"`
+	Difficulty      string           `json:"difficulty"`
+	Speed           string           `json:"speed"`
+	Paused          bool             `json:"paused"`
+	ChainMode       string           `json:"chain_mode"` // "auto", "on", "off"
+	Format          string           `json:"format"`     // "mr5", "classic"
+	BotNoteDE       string           `json:"bot_note_de,omitempty"`
+	BotNoteEN       string           `json:"bot_note_en,omitempty"`
+	LastEvent       *LogEntry        `json:"last_event,omitempty"`
+	RecentLogs      []LogEntry       `json:"recent_logs"`
+	ActivationStats []ActivationStat `json:"activation_stats,omitempty"`
+	Resume          *ResumeState     `json:"resume,omitempty"`
 }
 
 // ---------------- Interactive Prompts ----------------
@@ -148,25 +157,29 @@ type Prompt struct {
 	CardCode     uint32             `json:"card_code,omitempty"`
 	EffectText   string             `json:"effect_text,omitempty"`
 	Positions    uint8              `json:"positions,omitempty"`
-	PlaceCount   uint8              `json:"place_count,omitempty"`
-	PlaceMask    uint32             `json:"place_mask,omitempty"` // ocgcore disabled bitmask (0 bit = valid open zone)
-	CounterType  uint16             `json:"counter_type,omitempty"`
-	CounterCount uint16             `json:"counter_count,omitempty"`
-	CanToBP      bool               `json:"can_to_bp,omitempty"`
-	CanToM2      bool               `json:"can_to_m2,omitempty"`
-	CanToEP      bool               `json:"can_to_ep,omitempty"`
-	Summons      []PromptCard       `json:"summons,omitempty"`
-	SpSummons    []PromptCard       `json:"spsummons,omitempty"`
-	Repos        []PromptCard       `json:"repos,omitempty"`
-	MSets        []PromptCard       `json:"msets,omitempty"`
-	SSets        []PromptCard       `json:"ssets,omitempty"`
-	Activates    []PromptCard       `json:"activates,omitempty"`
-	Attacks      []PromptCard       `json:"attacks,omitempty"`
-	Cards        []PromptCard       `json:"cards,omitempty"`
-	Options      []PromptOption     `json:"options,omitempty"`
-	AnnounceBit  uint64             `json:"announce_bit,omitempty"`
-	Numbers      []uint32           `json:"numbers,omitempty"`
-	Raw          ocgcore.RawMessage `json:"-"`
+	PlaceCount      uint8              `json:"place_count,omitempty"`
+	PlaceMask       uint32             `json:"place_mask,omitempty"` // ocgcore disabled bitmask (0 bit = valid open zone)
+	CounterType     uint16             `json:"counter_type,omitempty"`
+	CounterName     string             `json:"counter_name,omitempty"`
+	CounterCount    uint16             `json:"counter_count,omitempty"`
+	CanToBP         bool               `json:"can_to_bp,omitempty"`
+	CanToM2         bool               `json:"can_to_m2,omitempty"`
+	CanToEP         bool               `json:"can_to_ep,omitempty"`
+	CanShuffle      bool               `json:"can_shuffle,omitempty"`
+	Summons         []PromptCard       `json:"summons,omitempty"`
+	SpSummons       []PromptCard       `json:"spsummons,omitempty"`
+	Repos           []PromptCard       `json:"repos,omitempty"`
+	MSets           []PromptCard       `json:"msets,omitempty"`
+	SSets           []PromptCard       `json:"ssets,omitempty"`
+	Activates       []PromptCard       `json:"activates,omitempty"`
+	Attacks         []PromptCard       `json:"attacks,omitempty"`
+	Cards           []PromptCard       `json:"cards,omitempty"`
+	Options         []PromptOption     `json:"options,omitempty"`
+	AnnounceBit     uint64             `json:"announce_bit,omitempty"`
+	AnnounceOpcodes []uint64           `json:"-"` // Raw 64-bit RPN opcodes for Go evaluation
+	AnnounceOpHex   []string           `json:"announce_opcodes,omitempty"` // Lossless hex strings for JS/API
+	Numbers         []uint64           `json:"numbers,omitempty"`
+	Raw             ocgcore.RawMessage `json:"-"`
 }
 
 type PromptOption struct {

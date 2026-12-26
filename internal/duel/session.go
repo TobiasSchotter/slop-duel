@@ -53,6 +53,11 @@ type recordedStep struct {
 	resp   []byte
 }
 
+type actKey struct {
+	player uint8
+	code   uint32
+}
+
 // Session wraps a single live ocgcore duel between Human (Player 0) and Bot (Player 1).
 type Session struct {
 	mu  sync.Mutex
@@ -72,6 +77,12 @@ type Session struct {
 	winReasonEN string
 	logs        []LogEntry
 	nextLogID   int
+
+	// Persistent per-duel / per-turn activation counters (immune to 80-entry log truncation)
+	duelActs       map[actKey]int
+	turnActs       map[actKey]int
+	actOrder       []actKey
+	lastSelectHint [2]uint64
 
 	speed     string
 	paused    bool
@@ -149,17 +160,17 @@ func (s *Session) initDuel() error {
 	rng.Shuffle(len(p0Main), func(i, j int) { p0Main[i], p0Main[j] = p0Main[j], p0Main[i] })
 	rng.Shuffle(len(p1Main), func(i, j int) { p1Main[i], p1Main[j] = p1Main[j], p1Main[i] })
 
-	for i, code := range p0Main {
-		d.AddCard(0, code, ocgcore.LocationDeck, uint32(i), ocgcore.PosFaceDownDefense)
+	for _, code := range p0Main {
+		d.AddCard(0, code, ocgcore.LocationDeck, 0, ocgcore.PosFaceDownDefense)
 	}
-	for i, code := range s.cfg.PlayerDeckExtra {
-		d.AddCard(0, code, ocgcore.LocationExtra, uint32(i), ocgcore.PosFaceDownDefense)
+	for _, code := range s.cfg.PlayerDeckExtra {
+		d.AddCard(0, code, ocgcore.LocationExtra, 0, ocgcore.PosFaceDownDefense)
 	}
-	for i, code := range p1Main {
-		d.AddCard(1, code, ocgcore.LocationDeck, uint32(i), ocgcore.PosFaceDownDefense)
+	for _, code := range p1Main {
+		d.AddCard(1, code, ocgcore.LocationDeck, 0, ocgcore.PosFaceDownDefense)
 	}
-	for i, code := range s.cfg.BotDeckExtra {
-		d.AddCard(1, code, ocgcore.LocationExtra, uint32(i), ocgcore.PosFaceDownDefense)
+	for _, code := range s.cfg.BotDeckExtra {
+		d.AddCard(1, code, ocgcore.LocationExtra, 0, ocgcore.PosFaceDownDefense)
 	}
 	d.Start()
 
@@ -175,6 +186,10 @@ func (s *Session) initDuel() error {
 	s.winReasonEN = ""
 	s.logs = nil
 	s.nextLogID = 1
+	s.duelActs = make(map[actKey]int)
+	s.turnActs = make(map[actKey]int)
+	s.actOrder = nil
+	s.lastSelectHint = [2]uint64{}
 	s.botNoteDE = ""
 	s.botNoteEN = ""
 	s.lastEvent = nil
@@ -250,21 +265,116 @@ func (s *Session) PumpToNextStop() BoardState {
 	return s.snapshotLocked()
 }
 
-func (s *Session) pumpLocked() {
-	s.pumpInternalLocked(true)
+func (s *Session) pumpLocked() bool {
+	return s.pumpInternalLocked(true)
 }
 
-func (s *Session) pumpReplayLocked() {
-	s.pumpInternalLocked(false)
+func (s *Session) pumpReplayLocked() bool {
+	return s.pumpInternalLocked(false)
 }
 
-func (s *Session) pumpInternalLocked(autoPass bool) {
+// isPureChainNegate reports whether a card is strictly a negate/counter response meant for opponent's chain links
+// (so Chain: AUTO won't ask you to negate your own Spell with Ash Blossom / Toon Terror / Solemn,
+// while NEVER suppressing beneficial self-chains like Lady Labrynth, Dracotail Gulamel, or Forbidden Droplet!).
+func (s *Session) isPureChainNegate(code uint32) bool {
+	if s.cat == nil || code == 0 {
+		return false
+	}
+	// Known pure chain-counter handtraps/negates
+	switch code {
+	case 14558127, // Ash Blossom & Joyous Spring
+		59438930, // Ghost Ogre & Snow Rabbit
+		73642296, // Ghost Belle & Haunted Mansion
+		41420027, // Solemn Judgment
+		40605147, // Solemn Strike
+		84749824, // Solemn Warning
+		48739166, // Dominus Impulse / similar negates
+		97045737, // Dominus Impulse
+		64881644, // Toon Terror
+		87460579, // Baronne de Fleur (negate)
+		37818794: // Red-Eyes Dark Dragoon (negate)
+		return true
+	}
+	m, ok := s.cat.Get(code)
+	if !ok {
+		return false
+	}
+	// Counter Traps almost exclusively negate opponent activations
+	if m.Type&ocgcore.TypeCounter != 0 {
+		return true
+	}
+	return false
+}
+
+// shouldAutoPassChain implements smart, Master-Duel-like Chain: AUTO filtering without blocking
+// legitimate Handtraps (Maxx "C", Lancea, Shifter, Ash, Fuwalos), Battle/End Phase Quick-Plays
+// (Tenpai, Sky Striker, HERO, Branded), or beneficial self-chains (Lady Labrynth, Dracotail Gulamel, Droplet).
+func (s *Session) shouldAutoPassChain(p *Prompt) bool {
+	if s.cfg.BotControlsBoth || p.Player != 0 || p.Kind != "chain" || p.Forced {
+		return false
+	}
+	if s.chainMode == "off" {
+		return true
+	}
+	if s.chainMode != "auto" {
+		return false
+	}
+
+	// 1. Own card is currently top of Chain: ONLY auto-pass if EVERY activatable card is a pure
+	//    chain-negate (so you aren't nagged to Ash/Solemn/Toon Terror your own card),
+	//    while allowing Lady Labrynth, Dracotail Gulamel, Forbidden Droplet, etc.!
+	if len(s.chain) > 0 && s.chain[len(s.chain)-1].Controller == 0 {
+		allNegates := len(p.Activates) > 0
+		for _, act := range p.Activates {
+			if !s.isPureChainNegate(act.Code) {
+				allNegates = false
+				break
+			}
+		}
+		return allNegates
+	}
+
+	// 2. Own turn, empty chain, passive (non-trigger) window:
+	//    Keep Battle Phase & End Phase windows open (Tenpai / Sky Striker / Mask Change / Branded in Red),
+	//    only auto-pass passive Draw/Standby/MP1/MP2 checks (in MP1/MP2 you immediately return to IdleCmd anyway!).
+	if len(s.chain) == 0 && p.SpeCount == 0 && s.turnPlayer == 0 {
+		switch s.phase {
+		case ocgcore.PhaseDraw, ocgcore.PhaseStandby, ocgcore.PhaseMain1, ocgcore.PhaseMain2:
+			return true
+		default:
+			return false
+		}
+	}
+
+	// 3. Opponent's turn, empty chain, passive window:
+	//    Skip passive Draw Phase checks (unless SpeCount > 0), but ALLOW Handtraps (Maxx "C",
+	//    Artifact Lancea, Dimension Shifter, Mulcharmy Fuwalos) during Opponent's Standby Phase!
+	if len(s.chain) == 0 && p.SpeCount == 0 && s.turnPlayer == 1 {
+		if s.phase == ocgcore.PhaseDraw {
+			return true
+		}
+		if s.phase == ocgcore.PhaseStandby {
+			for _, act := range p.Activates {
+				if act.Location == ocgcore.LocationHand {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	return false
+}
+
+// pumpInternalLocked advances ocgcore until a prompt is ready, the duel ends, or MSG_RETRY occurs.
+// Returns retried=true if ocgcore rejected the previous response with MSG_RETRY (leaving the
+// previous processor unit active so caller can restore the previous prompt cleanly without softlocking!).
+func (s *Session) pumpInternalLocked(autoPass bool) bool {
 	if s.duel == nil || s.winner != nil {
-		return
+		return false
 	}
 	for guard := 0; guard < 120; guard++ {
 		if s.prompt != nil || s.winner != nil {
-			return
+			return false
 		}
 		status, msgs := s.duel.ProcessUntilWait()
 
@@ -294,10 +404,21 @@ func (s *Session) pumpInternalLocked(autoPass bool) {
 				s.winReasonEN = "Duel ended."
 			}
 			s.prompt = nil
-			return
+			return false
+		}
+
+		// CRITICAL: When ocgcore rejects a response, it emits ONLY MSG_RETRY and keeps the same
+		// processor unit waiting without re-emitting MSG_SELECT_*. Return immediately so caller
+		// restores prevPrompt instead of looping 120x and softlocking!
+		if gotRetry && gotPrompt == nil {
+			return true
 		}
 
 		if gotPrompt != nil {
+			if gotPrompt.Player < 2 && s.lastSelectHint[gotPrompt.Player] != 0 {
+				ApplySelectHint(s.cat, gotPrompt, s.lastSelectHint[gotPrompt.Player])
+				s.lastSelectHint[gotPrompt.Player] = 0
+			}
 			if autoPass {
 				// NEVER surface an empty MSG_SELECT_CHAIN (ocgcore emits cnt=0 for PvP bluff timing windows)
 				if gotPrompt.Kind == "chain" && len(gotPrompt.Activates) == 0 {
@@ -306,40 +427,18 @@ func (s *Session) pumpInternalLocked(autoPass bool) {
 					s.duel.SetResponse(resp)
 					continue
 				}
-				// Smart human Chain handling:
-				if !s.cfg.BotControlsBoth && gotPrompt.Player == 0 && gotPrompt.Kind == "chain" && !gotPrompt.Forced {
-					if s.chainMode == "off" {
-						resp := ocgcore.RespInt32(-1)
-						s.history = append(s.history, recordedStep{player: 0, resp: resp})
-						s.duel.SetResponse(resp)
-						continue
-					}
-					if s.chainMode == "auto" {
-						if len(s.chain) > 0 && s.chain[len(s.chain)-1].Controller == 0 {
-							resp := ocgcore.RespInt32(-1)
-							s.history = append(s.history, recordedStep{player: 0, resp: resp})
-							s.duel.SetResponse(resp)
-							continue
-						}
-						if len(s.chain) == 0 && gotPrompt.SpeCount == 0 && s.turnPlayer == 0 {
-							resp := ocgcore.RespInt32(-1)
-							s.history = append(s.history, recordedStep{player: 0, resp: resp})
-							s.duel.SetResponse(resp)
-							continue
-						}
-						if len(s.chain) == 0 && gotPrompt.SpeCount == 0 && s.turnPlayer == 1 && (s.phase == ocgcore.PhaseDraw || s.phase == ocgcore.PhaseStandby) {
-							resp := ocgcore.RespInt32(-1)
-							s.history = append(s.history, recordedStep{player: 0, resp: resp})
-							s.duel.SetResponse(resp)
-							continue
-						}
-					}
+				if s.shouldAutoPassChain(gotPrompt) {
+					resp := ocgcore.RespInt32(-1)
+					s.history = append(s.history, recordedStep{player: 0, resp: resp})
+					s.duel.SetResponse(resp)
+					continue
 				}
 			}
 			s.prompt = gotPrompt
-			return
+			return false
 		}
 	}
+	return false
 }
 
 // NeedsBotStep returns true when the engine is waiting for the Bot to answer a prompt.
@@ -370,12 +469,20 @@ func (s *Session) StepBot() (BoardState, bool) {
 		s.botNoteEN = noteEN
 	}
 
+	prevPrompt := s.prompt
+	prevHistLen := len(s.history)
 	player := s.prompt.Player
 	s.history = append(s.history, recordedStep{player: player, resp: append([]byte(nil), resp...)})
 	s.prompt = nil
 	s.duel.SetResponse(resp)
+	retried := s.pumpLocked()
+	if retried {
+		// Restore prompt & drop rejected step so bot retries cleanly on next step without softlocking!
+		s.prompt = prevPrompt
+		s.history = s.history[:prevHistLen]
+		return s.snapshotLocked(), true
+	}
 	s.bot.ClearRetry()
-	s.pumpLocked()
 
 	return s.snapshotLocked(), true
 }
@@ -400,6 +507,10 @@ func (s *Session) SubmitHumanAction(req ActionRequest) (BoardState, error) {
 		return s.snapshotLocked(), err
 	}
 
+	prevPrompt := s.prompt
+	prevHistLen := len(s.history)
+	prevCpLen := len(s.humanCheckpoints)
+
 	// Only checkpoint top-level player decisions ("idle", "battle", "chain")!
 	// That way, if you accidentally activate a card and get stuck in a non-cancelable
 	// sub-prompt (like "select option" or "discard cost"), Undo cleanly rewinds back
@@ -414,9 +525,14 @@ func (s *Session) SubmitHumanAction(req ActionRequest) (BoardState, error) {
 	s.botNoteEN = ""
 	s.prompt = nil
 	s.duel.SetResponse(resp)
-	s.pumpLocked()
-
-	// If ocgcore rejected the response with MSG_RETRY, drop that failed step from history
+	retried := s.pumpLocked()
+	if retried {
+		// ocgcore rejected the response with MSG_RETRY: restore prompt & roll back history!
+		s.prompt = prevPrompt
+		s.history = s.history[:prevHistLen]
+		s.humanCheckpoints = s.humanCheckpoints[:prevCpLen]
+		return s.snapshotLocked(), fmt.Errorf("ungültige Auswahl (bitte erneut wählen)")
+	}
 	return s.snapshotLocked(), nil
 }
 
@@ -520,6 +636,9 @@ func encodeHumanAction(p *Prompt, req ActionRequest) ([]byte, error) {
 		}
 	case "chain":
 		if req.Cancel {
+			if p.Forced {
+				return nil, fmt.Errorf("pflichteffekt kann nicht abgebrochen werden")
+			}
 			return ocgcore.RespInt32(-1), nil
 		}
 		return ocgcore.RespInt32(req.Index), nil
@@ -551,6 +670,12 @@ func encodeHumanAction(p *Prompt, req ActionRequest) ([]byte, error) {
 		return ocgcore.RespSortOrder(req.Order), nil
 	case "counter":
 		return ocgcore.RespCounters(req.Counters), nil
+	case "rps":
+		v := req.Index
+		if v < 1 || v > 3 {
+			v = 1
+		}
+		return ocgcore.RespInt32(v), nil
 	case "announce":
 		if p.Type == ocgcore.MsgAnnounceRace {
 			return ocgcore.RespUint64(req.Announce), nil
@@ -611,9 +736,18 @@ func (s *Session) lookupBoardMonster(con uint8, seq uint32) (code uint32, nameDE
 func (s *Session) consumeEventLocked(m ocgcore.RawMessage) {
 	r := ocgcore.NewReader(m.Body)
 	switch m.Type {
+	case ocgcore.MsgHint:
+		htype := r.U8()
+		pl := r.U8()
+		desc := r.U64()
+		if htype == ocgcore.HintSelectMsg && pl < 2 {
+			s.lastSelectHint[pl] = desc
+		}
+
 	case ocgcore.MsgNewTurn:
 		s.turnPlayer = r.U8() & 1
 		s.turn++
+		s.turnActs = make(map[actKey]int)
 		pDE, pEN := s.playerLabel(s.turnPlayer)
 		s.addLog("turn", 0,
 			fmt.Sprintf("Zug %d beginnt (%s)", s.turn, pDE),
@@ -700,6 +834,14 @@ func (s *Session) consumeEventLocked(m ocgcore.RawMessage) {
 			Sequence:   tseq,
 			EffectText: eff,
 		})
+		if code != 0 && tcon < 2 {
+			ak := actKey{player: tcon, code: code}
+			if s.duelActs[ak] == 0 {
+				s.actOrder = append(s.actOrder, ak)
+			}
+			s.duelActs[ak]++
+			s.turnActs[ak]++
+		}
 		pDE, pEN := s.playerLabel(tcon)
 		s.addLog("chain", code,
 			fmt.Sprintf("Kettenglied %d: %s aktiviert %s.", clNo, pDE, de),
@@ -744,40 +886,48 @@ func (s *Session) consumeEventLocked(m ocgcore.RawMessage) {
 	case ocgcore.MsgDamage:
 		pl := r.U8()
 		amt := int(r.U32())
-		s.lp[pl] -= amt
-		if s.lp[pl] < 0 {
-			s.lp[pl] = 0
+		if pl < 2 {
+			s.lp[pl] -= amt
+			if s.lp[pl] < 0 {
+				s.lp[pl] = 0
+			}
+			pDE, pEN := s.playerLabel(pl)
+			s.addLog("damage", 0,
+				fmt.Sprintf("%s erhält %d Schaden (LP: %d).", pDE, amt, s.lp[pl]),
+				fmt.Sprintf("%s takes %d damage (LP: %d).", pEN, amt, s.lp[pl]))
 		}
-		pDE, pEN := s.playerLabel(pl)
-		s.addLog("damage", 0,
-			fmt.Sprintf("%s erhält %d Schaden (LP: %d).", pDE, amt, s.lp[pl]),
-			fmt.Sprintf("%s takes %d damage (LP: %d).", pEN, amt, s.lp[pl]))
 
 	case ocgcore.MsgRecover:
 		pl := r.U8()
 		amt := int(r.U32())
-		s.lp[pl] += amt
-		pDE, pEN := s.playerLabel(pl)
-		s.addLog("damage", 0,
-			fmt.Sprintf("%s erhält +%d LP (LP: %d).", pDE, amt, s.lp[pl]),
-			fmt.Sprintf("%s gains +%d LP (LP: %d).", pEN, amt, s.lp[pl]))
+		if pl < 2 {
+			s.lp[pl] += amt
+			pDE, pEN := s.playerLabel(pl)
+			s.addLog("damage", 0,
+				fmt.Sprintf("%s erhält +%d LP (LP: %d).", pDE, amt, s.lp[pl]),
+				fmt.Sprintf("%s gains +%d LP (LP: %d).", pEN, amt, s.lp[pl]))
+		}
 
 	case ocgcore.MsgPayLPCost:
 		pl := r.U8()
 		amt := int(r.U32())
-		s.lp[pl] -= amt
-		if s.lp[pl] < 0 {
-			s.lp[pl] = 0
+		if pl < 2 {
+			s.lp[pl] -= amt
+			if s.lp[pl] < 0 {
+				s.lp[pl] = 0
+			}
+			pDE, pEN := s.playerLabel(pl)
+			s.addLog("damage", 0,
+				fmt.Sprintf("%s zahlt %d LP Kosten (LP: %d).", pDE, amt, s.lp[pl]),
+				fmt.Sprintf("%s pays %d LP cost (LP: %d).", pEN, amt, s.lp[pl]))
 		}
-		pDE, pEN := s.playerLabel(pl)
-		s.addLog("damage", 0,
-			fmt.Sprintf("%s zahlt %d LP Kosten (LP: %d).", pDE, amt, s.lp[pl]),
-			fmt.Sprintf("%s pays %d LP cost (LP: %d).", pEN, amt, s.lp[pl]))
 
 	case ocgcore.MsgLPUpdate:
 		pl := r.U8()
 		val := int(r.U32())
-		s.lp[pl] = val
+		if pl < 2 {
+			s.lp[pl] = val
+		}
 
 	case ocgcore.MsgTossCoin:
 		pl := r.U8()
@@ -869,27 +1019,38 @@ func (s *Session) snapshotLocked() BoardState {
 		}
 	}
 
+	actStats := make([]ActivationStat, 0, len(s.actOrder))
+	for _, ak := range s.actOrder {
+		actStats = append(actStats, ActivationStat{
+			Player:    ak.player,
+			Code:      ak.code,
+			DuelCount: s.duelActs[ak],
+			TurnCount: s.turnActs[ak],
+		})
+	}
+
 	bs := BoardState{
-		Turn:        s.turn,
-		TurnPlayer:  s.turnPlayer,
-		Phase:       s.phase,
-		PhaseName:   PhaseName(s.phase),
-		Chain:       chainCopy,
-		Prompt:      s.prompt,
-		Winner:      s.winner,
-		WinReasonDE: s.winReasonDE,
-		WinReasonEN: s.winReasonEN,
-		CanUndo:     len(s.humanCheckpoints) > 0,
-		Difficulty:  s.cfg.Difficulty,
-		Speed:       s.speed,
-		Paused:      s.paused,
-		ChainMode:   s.chainMode,
-		Format:      s.cfg.Format,
-		BotNoteDE:   s.botNoteDE,
-		BotNoteEN:   s.botNoteEN,
-		LastEvent:   s.lastEvent,
-		RecentLogs:  logsCopy,
-		Resume:      resume,
+		Turn:            s.turn,
+		TurnPlayer:      s.turnPlayer,
+		Phase:           s.phase,
+		PhaseName:       PhaseName(s.phase),
+		Chain:           chainCopy,
+		Prompt:          s.prompt,
+		Winner:          s.winner,
+		WinReasonDE:     s.winReasonDE,
+		WinReasonEN:     s.winReasonEN,
+		CanUndo:         len(s.humanCheckpoints) > 0,
+		Difficulty:      s.cfg.Difficulty,
+		Speed:           s.speed,
+		Paused:          s.paused,
+		ChainMode:       s.chainMode,
+		Format:          s.cfg.Format,
+		BotNoteDE:       s.botNoteDE,
+		BotNoteEN:       s.botNoteEN,
+		LastEvent:       s.lastEvent,
+		RecentLogs:      logsCopy,
+		ActivationStats: actStats,
+		Resume:          resume,
 	}
 
 	if s.duel == nil {
@@ -919,24 +1080,24 @@ func (s *Session) snapshotLocked() BoardState {
 			pb.Hand = append(pb.Hand, s.toCardView(c, p, ocgcore.LocationHand, uint32(i), hide))
 		}
 
-		// Monster Zones (0..4 main, 5..6 EMZ)
+		// Monster Zones (0..4 main, 5..6 EMZ) — respect EFFECT_PUBLIC (e.g. Mind Scan!)
 		mzRaw := ocgcore.ParseLocationQuery(s.duel.QueryLocationRaw(p, ocgcore.LocationMZone, ocgcore.QueryBoardFlags))
 		for i, c := range mzRaw {
 			if i >= 7 || c == nil {
 				continue
 			}
-			hide := p == 1 && (c.Position&ocgcore.PosFaceDown != 0)
+			hide := p == 1 && (c.Position&ocgcore.PosFaceDown != 0) && !c.IsPublic
 			cv := s.toCardView(c, p, ocgcore.LocationMZone, uint32(i), hide)
 			pb.MZone[i] = &cv
 		}
 
-		// Spell/Trap Zones (0..4 S/T, 5 Field)
+		// Spell/Trap Zones (0..4 S/T, 5 Field) — respect EFFECT_PUBLIC (e.g. Mind Scan!)
 		szRaw := ocgcore.ParseLocationQuery(s.duel.QueryLocationRaw(p, ocgcore.LocationSZone, ocgcore.QueryBoardFlags))
 		for i, c := range szRaw {
 			if i >= 6 || c == nil {
 				continue
 			}
-			hide := p == 1 && (c.Position&ocgcore.PosFaceDown != 0)
+			hide := p == 1 && (c.Position&ocgcore.PosFaceDown != 0) && !c.IsPublic
 			cv := s.toCardView(c, p, ocgcore.LocationSZone, uint32(i), hide)
 			pb.SZone[i] = &cv
 		}

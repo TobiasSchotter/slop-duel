@@ -183,6 +183,7 @@ func (d *Duel) findScriptPath(name string) (string, bool) {
 		filepath.Join(d.scriptsDir, "official", clean),
 		filepath.Join(d.scriptsDir, "pre-release", clean),
 		filepath.Join(d.scriptsDir, "unofficial", clean),
+		filepath.Join(d.scriptsDir, "pre-errata", clean),
 		filepath.Join(d.scriptsDir, "goat", clean),
 	}
 	for _, p := range candidates {

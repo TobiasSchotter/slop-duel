@@ -89,8 +89,8 @@ STRICT GROUND-TRUTH RULES:
 1. NEVER invent or suggest an action that is NOT listed under "LEGAL ACTIONS RIGHT NOW"! If a card on the field/hand is NOT in LEGAL ACTIONS, its effect was already used this turn/duel or its timing/condition is NOT met right now — never tell the player to click it!
 2. DIRECT ATTACK RULE: A monster can ONLY attack directly if "(DIREKTANGRIFF MÖGLICH!)" is explicitly tagged next to it under "Angreifen mit"! Being a Toon monster alone does NOT automatically allow direct attacks (e.g. Evil Box / Funny Dark Rabbit have NO direct-attack text!). NEVER suggest attacking a stronger face-up monster unless it actually wins or triggers a worthwhile effect.
 3. ALWAYS read the ACTIVE CHAIN, CURRENT PROMPT KIND, PHASE, ALREADY-USED EFFECTS THIS TURN/DUEL, REMAINING MAIN DECK, EXTRA DECK, and BOTH GRAVEYARDS before answering!
-3. When recommending search/mill/deck effects (e.g. Toon World, Pot of Prosperity), ONLY name real cards that are listed in "YOUR REMAINING MAIN DECK"!
-4. Cover ALL available options clearly AND concisely (short bullet points, no walls of text):
+4. When recommending search/mill/deck effects (e.g. Toon World, Pot of Prosperity), ONLY name real cards that are listed in "YOUR REMAINING MAIN DECK"!
+5. Cover ALL available options clearly AND concisely (short bullet points, no walls of text):
    - If a popup prompt is active (effectyn / yesno / chain / card / option / position):
      • **What's happening:** 1 crisp sentence explaining the exact trigger/chain.
      • **Your options:** 1 short bullet for EACH legal choice (e.g. **YES:** exact consequence vs. **NO:** exact consequence, or each selectable card/option).
@@ -105,8 +105,8 @@ STRIKTE FAKTEN-REGELN:
 1. Erfinde NIEMALS eine Aktion, die NICHT unter „LEGALE AKTIONEN GENAU JETZT“ steht! Wenn eine Karte auf dem Feld/der Hand dort NICHT bei „Aktivieren“ steht, wurde ihr Effekt in diesem Zug/Duell bereits genutzt oder ihre Bedingung/Phase passt gerade NICHT — sage dem Spieler niemals, er soll sie aktivieren!
 2. DIREKTANGRIFF-REGEL: Ein Monster darf NUR dann direkt angreifen, wenn bei „Angreifen mit“ explizit „(DIREKTANGRIFF MÖGLICH!)“ steht! Allein „Toon-Monster“ zu sein erlaubt KEINEN Direktangriff (z. B. Böse Box / Lustiges finsteres Kaninchen haben keinen Direktangriff-Effekt!). Empfiehl niemals einen Selbstmord-Angriff in ein stärkeres offenes Monster!
 3. Prüfe VOR deiner Antwort IMMER: AKTUELLE KETTE, AKTUELLES POPUP/PROMPT-TYP, PHASE, BEREITS GENUTZTE EFFEKTE (dieser Zug & Duell-Zähler), DEIN VERBLEIBENDES MAIN DECK, DEIN EXTRA DECK sowie BEIDE FRIEDHÖFE & VERBANNT!
-3. Wenn du einen Sucheffekt (z. B. Perfekte Toon-Welt, Toon-Inhaltsverzeichnis, Topf des Wohlstands) empfiehlst, nenne IMMER konkrete Karten, die wirklich noch in „DEIN VERBLEIBENDES MAIN DECK“ enthalten sind!
-4. Erkläre ALLE verfügbaren Optionen klar, vollständig und dennoch kurz in Stichpunkten (keine Textwände):
+4. Wenn du einen Sucheffekt (z. B. Perfekte Toon-Welt, Toon-Inhaltsverzeichnis, Topf des Wohlstands) empfiehlst, nenne IMMER konkrete Karten, die wirklich noch in „DEIN VERBLEIBENDES MAIN DECK“ enthalten sind!
+5. Erkläre ALLE verfügbaren Optionen klar, vollständig und dennoch kurz in Stichpunkten (keine Textwände):
    - Falls gerade ein Entscheidungs-Popup offen ist (effectyn / yesno / chain / card / option / position):
      • **Was passiert gerade?** 1 knackiger Satz zur exakten Kette/Auslöser-Karte.
      • **Deine Optionen:** 1 kurzer Stichpunkt für JEDE Wahlmöglichkeit (z. B. **JA:** genau was passiert vs. **NEIN:** genau was passiert, bzw. jede wählbare Karte/Option).
@@ -211,6 +211,82 @@ func (c *Coach) cardName(code uint32, lang string) string {
 	return m.NameDE
 }
 
+func fmtStat(v int32) string {
+	if v < 0 {
+		return "?"
+	}
+	return fmt.Sprintf("%d", v)
+}
+
+func linkArrowsStr(mask uint32) string {
+	if mask == 0 {
+		return ""
+	}
+	type arrow struct {
+		bit uint32
+		sym string
+	}
+	arrows := []arrow{
+		{0x040, "↖"}, {0x080, "↑"}, {0x100, "↗"},
+		{0x008, "←"}, {0x020, "→"},
+		{0x001, "↙"}, {0x002, "↓"}, {0x004, "↘"},
+	}
+	var out []string
+	for _, a := range arrows {
+		if mask&a.bit != 0 {
+			out = append(out, a.sym)
+		}
+	}
+	return strings.Join(out, "")
+}
+
+func attrNameDE(attr uint32) string {
+	switch attr {
+	case 0x01:
+		return "ERDE"
+	case 0x02:
+		return "WASSER"
+	case 0x04:
+		return "FEUER"
+	case 0x08:
+		return "WIND"
+	case 0x10:
+		return "LICHT"
+	case 0x20:
+		return "FINSTERNIS"
+	case 0x40:
+		return "GÖTTLICH"
+	default:
+		return ""
+	}
+}
+
+func decodePlaceMask(mask uint32) []string {
+	var open []string
+	check := func(bit uint, label string) {
+		if (mask & (1 << bit)) == 0 {
+			open = append(open, label)
+		}
+	}
+	for i := uint(0); i < 5; i++ {
+		check(i, fmt.Sprintf("Eigene MZ %d", i+1))
+	}
+	check(5, "EMZ Links")
+	check(6, "EMZ Rechts")
+	for i := uint(0); i < 5; i++ {
+		check(8+i, fmt.Sprintf("Eigene S/T %d", i+1))
+	}
+	check(13, "Eigene Feldzauberzone")
+	for i := uint(0); i < 5; i++ {
+		check(16+i, fmt.Sprintf("Gegner MZ %d", i+1))
+	}
+	for i := uint(0); i < 5; i++ {
+		check(24+i, fmt.Sprintf("Gegner S/T %d", i+1))
+	}
+	check(29, "Gegner Feldzauberzone")
+	return open
+}
+
 func (c *Coach) cardBrief(code uint32, lang string) string {
 	if c.cat == nil || code == 0 {
 		return ""
@@ -227,7 +303,25 @@ func (c *Coach) cardBrief(code uint32, lang string) string {
 	}
 	desc = strings.Join(strings.Fields(desc), " ")
 	if m.Type&ocgcore.TypeMonster != 0 {
-		return fmt.Sprintf("%s (Lv/R/L %d, ATK %d/DEF %d): %s", name, m.Level, m.ATK, m.DEF, desc)
+		var tags []string
+		if a := attrNameDE(m.Attribute); a != "" {
+			tags = append(tags, a)
+		}
+		if m.Type&ocgcore.TypeLink != 0 {
+			arr := linkArrowsStr(m.LinkMarker)
+			tags = append(tags, fmt.Sprintf("LINK-%d [%s], ATK %s", m.Level, arr, fmtStat(m.ATK)))
+		} else if m.Type&ocgcore.TypeXyz != 0 {
+			tags = append(tags, fmt.Sprintf("Rang %d, ATK %s/DEF %s", m.Level, fmtStat(m.ATK), fmtStat(m.DEF)))
+		} else {
+			tags = append(tags, fmt.Sprintf("Stufe %d, ATK %s/DEF %s", m.Level, fmtStat(m.ATK), fmtStat(m.DEF)))
+		}
+		if m.Type&ocgcore.TypeTuner != 0 {
+			tags = append(tags, "Empfänger")
+		}
+		if m.Type&ocgcore.TypePendulum != 0 {
+			tags = append(tags, fmt.Sprintf("Pendel %d/%d", m.LScale, m.RScale))
+		}
+		return fmt.Sprintf("%s (%s): %s", name, strings.Join(tags, ", "), desc)
 	}
 	return fmt.Sprintf("%s: %s", name, desc)
 }
@@ -244,22 +338,64 @@ func (c *Coach) cardShortTag(code uint32, lang string) string {
 	if lang == "en" || name == "" {
 		name = m.NameEN
 	}
+	arch := ""
+	if m.Archetype != "" {
+		arch = fmt.Sprintf(" [%s]", m.Archetype)
+	}
 	if m.Type&ocgcore.TypeMonster != 0 {
-		return fmt.Sprintf("%s (Monster, Lv/R/L %d, ATK %d/DEF %d)", name, m.Level, m.ATK, m.DEF)
+		var sub []string
+		if a := attrNameDE(m.Attribute); a != "" {
+			sub = append(sub, a)
+		}
+		if m.Type&ocgcore.TypeTuner != 0 {
+			sub = append(sub, "Empfänger")
+		}
+		if m.Type&ocgcore.TypeToon != 0 {
+			sub = append(sub, "Toon")
+		}
+		if m.Type&ocgcore.TypeRitual != 0 {
+			sub = append(sub, "Ritual")
+		}
+		if m.Type&ocgcore.TypePendulum != 0 {
+			sub = append(sub, fmt.Sprintf("Pendel %d/%d", m.LScale, m.RScale))
+		}
+		if m.Type&ocgcore.TypeNormal != 0 {
+			sub = append(sub, "Normal")
+		}
+		subStr := ""
+		if len(sub) > 0 {
+			subStr = ", " + strings.Join(sub, "/")
+		}
+		return fmt.Sprintf("%s%s (Monster, Lv %d%s, ATK %s/DEF %s)", name, arch, m.Level, subStr, fmtStat(m.ATK), fmtStat(m.DEF))
 	}
 	if m.Type&ocgcore.TypeField != 0 {
-		return fmt.Sprintf("%s (Feldzauber)", name)
+		return fmt.Sprintf("%s%s (Feldzauber)", name, arch)
 	}
 	if m.Type&ocgcore.TypeQuickPlay != 0 {
-		return fmt.Sprintf("%s (Schnellzauber)", name)
+		return fmt.Sprintf("%s%s (Schnellzauber)", name, arch)
+	}
+	if m.Type&ocgcore.TypeContinuous != 0 && m.Type&ocgcore.TypeSpell != 0 {
+		return fmt.Sprintf("%s%s (Permanenter Zauber)", name, arch)
+	}
+	if m.Type&ocgcore.TypeEquip != 0 {
+		return fmt.Sprintf("%s%s (Ausrüstungszauber)", name, arch)
+	}
+	if m.Type&ocgcore.TypeRitual != 0 {
+		return fmt.Sprintf("%s%s (Ritualzauber)", name, arch)
 	}
 	if m.Type&ocgcore.TypeSpell != 0 {
-		return fmt.Sprintf("%s (Zauber)", name)
+		return fmt.Sprintf("%s%s (Normaler Zauber)", name, arch)
+	}
+	if m.Type&ocgcore.TypeCounter != 0 {
+		return fmt.Sprintf("%s%s (Konterfalle)", name, arch)
+	}
+	if m.Type&ocgcore.TypeContinuous != 0 && m.Type&ocgcore.TypeTrap != 0 {
+		return fmt.Sprintf("%s%s (Permanente Falle)", name, arch)
 	}
 	if m.Type&ocgcore.TypeTrap != 0 {
-		return fmt.Sprintf("%s (Falle)", name)
+		return fmt.Sprintf("%s%s (Normale Falle)", name, arch)
 	}
-	return name
+	return name + arch
 }
 
 func locLabel(loc, seq uint32) string {
@@ -329,6 +465,9 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 		turnOwner = "Bot (Gegner)"
 	}
 	fmt.Fprintf(&b, "=== AKTUELLES DUELL ===\nZug %d | Am Zug: %s | Phase: %s | Format: %s\n", s.Turn, turnOwner, s.PhaseName, s.Format)
+	if s.Turn == 1 {
+		b.WriteString("REGEL ZUG 1: In Zug 1 gibt es KEINE Battle Phase (Startspieler darf nicht angreifen)!\n")
+	}
 	fmt.Fprintf(&b, "Deine LP: %d (Deck: %d, Hand: %d, Extra: %d, Friedhof: %d, Verbannt: %d)\n",
 		s.Players[0].LP, s.Players[0].DeckCount, len(s.Players[0].Hand), s.Players[0].ExtraCount, len(s.Players[0].Grave), len(s.Players[0].Banished))
 	fmt.Fprintf(&b, "Gegner-LP: %d (Deck: %d, Hand: %d, Extra: %d, Friedhof: %d, Verbannt: %d)\n",
@@ -384,7 +523,27 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 			}
 			fmt.Fprintf(&b, "- Wählbare Kampfpositionen: %s\n", strings.Join(posList, ", "))
 		case "place":
-			fmt.Fprintf(&b, "- Wähle %d freie Zone(n) auf dem Spielfeld.\n", p.PlaceCount)
+			openZones := decodePlaceMask(p.PlaceMask)
+			fmt.Fprintf(&b, "- Wähle %d freie Zone(n): %s\n", p.PlaceCount, strings.Join(openZones, ", "))
+		case "counter":
+			fmt.Fprintf(&b, "- Entferne insgesamt %d× %s (Zählmarken).\n", p.CounterCount, p.CounterName)
+		case "announce":
+			switch p.Type {
+			case ocgcore.MsgAnnounceAttrib:
+				fmt.Fprintf(&b, "- Sage %d Eigenschaft(en) an (verfügbare Bitmaske: 0x%x).\n", p.Min, p.AnnounceBit)
+			case ocgcore.MsgAnnounceRace:
+				fmt.Fprintf(&b, "- Sage %d Monster-Typ(en) an (verfügbare Bitmaske: 0x%x).\n", p.Min, p.AnnounceBit)
+			case ocgcore.MsgAnnounceNumber:
+				fmt.Fprintf(&b, "- Wähle eine Zahl aus: %v\n", p.Numbers)
+			case ocgcore.MsgAnnounceCard:
+				b.WriteString("- Sage einen gültigen Kartennamen an (z. B. eine wichtige Karte des Gegners).\n")
+			}
+		case "unselect":
+			fmt.Fprintf(&b, "- Material schrittweise wählen/abwählen (Fertig-Button verfügbar: %v, Abbrechen verfügbar: %v)\n", p.Finishable, p.Cancelable)
+		case "sort":
+			b.WriteString("- Lege die Reihenfolge der folgenden Karten fest:\n")
+		case "rps":
+			b.WriteString("- Schere, Stein, Papier wählen (1=Schere, 2=Stein, 3=Papier).\n")
 		}
 
 		listPromptCards := func(label string, cards []duel.PromptCard, withText bool) {
@@ -406,6 +565,11 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 				}
 				meta := fmt.Sprintf("[%s, %s]", owner, locLabel(pc.Location, pc.Sequence))
 				if label == "Angreifen mit" {
+					if int(pc.Sequence) < len(s.Players[pc.Controller].MZone) {
+						if mz := s.Players[pc.Controller].MZone[pc.Sequence]; mz != nil {
+							meta += fmt.Sprintf(" | %s ATK", fmtStat(mz.Attack))
+						}
+					}
 					if pc.DirectAtk {
 						meta += " (DIREKTANGRIFF MÖGLICH!)"
 					} else {
@@ -417,6 +581,23 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 				}
 				if pc.MustSelect {
 					meta += " [PFLICHT]"
+				}
+				if pc.Selected {
+					meta += " [BEREITS GEWÄHLT]"
+				}
+				if pc.TributeVal > 1 {
+					meta += fmt.Sprintf(" [zählt als %d Tribute]", pc.TributeVal)
+				}
+				if pc.SumParam > 0 {
+					o1, o2 := pc.SumParam&0xffff, pc.SumParam>>16
+					if o2 > 0 && o2 != o1 {
+						meta += fmt.Sprintf(" [Stufenwert: %d oder %d]", o1, o2)
+					} else {
+						meta += fmt.Sprintf(" [Stufenwert: %d]", o1)
+					}
+				}
+				if pc.Counters > 0 {
+					meta += fmt.Sprintf(" [%d Zählmarken]", pc.Counters)
 				}
 				if withText && pc.Code != 0 {
 					fmt.Fprintf(&b, "    * %s %s -> %s\n", n, meta, c.cardBrief(pc.Code, lang))
@@ -451,9 +632,20 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 			}
 		}
 		if len(p.Cards) > 0 {
-			lbl := fmt.Sprintf("Wählbare Karten (wähle %d bis %d)", p.Min, p.Max)
-			if p.Kind == "sum" {
-				lbl = fmt.Sprintf("Materialien für Zielsumme %d", p.TargetSum)
+			lbl := fmt.Sprintf("Wählbare Karten (wähle %d bis %d, abbrechbar: %v)", p.Min, p.Max, p.Cancelable)
+			switch p.Kind {
+			case "sum":
+				mode := "EXAKT"
+				if !p.SumExact {
+					mode = "MINDESTENS"
+				}
+				lbl = fmt.Sprintf("Materialien für Zielsumme %s %d", mode, p.TargetSum)
+			case "sort":
+				lbl = "Zu sortierende Karten"
+			case "counter":
+				lbl = fmt.Sprintf("Karten mit %s (entferne insgesamt %d)", p.CounterName, p.CounterCount)
+			case "unselect":
+				lbl = "Materialien (wählen / abwählen)"
 			}
 			listPromptCards(lbl, p.Cards, true)
 		}
@@ -496,7 +688,10 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 			if m.Counters > 0 {
 				extras += fmt.Sprintf(" | Zählmarken: %d", m.Counters)
 			}
-			fmt.Fprintf(&b, "- [%s | %s | aktuell %d/%d%s] %s\n", locLabel(ocgcore.LocationMZone, uint32(i)), pos, m.Attack, m.Defense, extras, c.cardBrief(m.Code, lang))
+			if m.Link > 0 {
+				extras += fmt.Sprintf(" | LINK-%d [%s]", m.Link, linkArrowsStr(m.LinkMarker))
+			}
+			fmt.Fprintf(&b, "- [%s | %s | aktuell %s/%s%s] %s\n", locLabel(ocgcore.LocationMZone, uint32(i)), pos, fmtStat(m.Attack), fmtStat(m.Defense), extras, c.cardBrief(m.Code, lang))
 		}
 	}
 	for i, st := range s.Players[0].SZone {
@@ -509,6 +704,9 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 			extras := ""
 			if st.Counters > 0 {
 				extras += fmt.Sprintf(" | Zählmarken: %d", st.Counters)
+			}
+			if (i == 0 || i == 4) && (st.Type&ocgcore.TypePendulum != 0) {
+				extras += fmt.Sprintf(" | Pendelbereich %d/%d", st.LScale, st.RScale)
 			}
 			fmt.Fprintf(&b, "- [%s | %s%s] %s\n", locLabel(ocgcore.LocationSZone, uint32(i)), stateTag, extras, c.cardBrief(st.Code, lang))
 		}
@@ -595,43 +793,30 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 		b.WriteString("\n=== GEGNER-VERBANNT ===\n")
 		c.writeGroupedCards(&b, s.Players[1].Banished, lang, false)
 	}
+	if len(s.Players[1].Extra) > 0 {
+		b.WriteString("\n=== GEGNER-OFFENES EXTRA DECK (Pendelmonster) ===\n")
+		c.writeGroupedCards(&b, s.Players[1].Extra, lang, false)
+	}
 
-	// Activation Usage Tracking (this turn + whole duel, per player!) + Recent Timeline from s.RecentLogs
-	if len(s.RecentLogs) > 0 {
-		type actKey struct {
-			who  string
-			code uint32
-		}
-		duelActs := map[actKey]int{}
-		turnActs := map[actKey]int{}
-		var actOrder []actKey
-		var thisTurnEvents []string
-
-		for _, l := range s.RecentLogs {
-			if l.Kind == "chain" && l.CardCode != 0 {
-				who := "Du"
-				if strings.Contains(l.TextDE, "Bot aktiviert") {
-					who = "Bot"
-				}
-				k := actKey{who: who, code: l.CardCode}
-				if duelActs[k] == 0 {
-					actOrder = append(actOrder, k)
-				}
-				duelActs[k]++
-				if l.Turn == s.Turn {
-					turnActs[k]++
-				}
+	// Persistent Activation Usage Tracking (immune to 80-entry log truncation!)
+	if len(s.ActivationStats) > 0 {
+		b.WriteString("\n=== AKTIVIERUNGS-ZÄHLER (GESAMTES DUELL — für „1x pro Zug“ / „3x pro Duell“-Limits!) ===\n")
+		for _, st := range s.ActivationStats {
+			who := "Du"
+			if st.Player == 1 {
+				who = "Bot"
 			}
+			fmt.Fprintf(&b, "- %s (%s): %d× im Duell aktiviert (davon %d× in diesem Zug %d)\n",
+				c.cardName(st.Code, lang), who, st.DuelCount, st.TurnCount, s.Turn)
+		}
+	}
+
+	// Recent Timeline from s.RecentLogs
+	if len(s.RecentLogs) > 0 {
+		var thisTurnEvents []string
+		for _, l := range s.RecentLogs {
 			if l.Turn == s.Turn && l.Kind != "phase" && l.Kind != "turn" {
 				thisTurnEvents = append(thisTurnEvents, fmt.Sprintf("[%s] %s", l.Phase, l.TextDE))
-			}
-		}
-
-		if len(actOrder) > 0 {
-			b.WriteString("\n=== AKTIVIERUNGS-ZÄHLER (für „1x pro Zug“ / „3x pro Duell“-Limits!) ===\n")
-			for _, k := range actOrder {
-				fmt.Fprintf(&b, "- %s (%s): %d× im Duell aktiviert (davon %d× in diesem Zug %d)\n",
-					c.cardName(k.code, lang), k.who, duelActs[k], turnActs[k], s.Turn)
 			}
 		}
 		if len(thisTurnEvents) > 0 {

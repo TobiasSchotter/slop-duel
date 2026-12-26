@@ -107,6 +107,9 @@ func ParsePrompt(cat *catalog.Catalog, m ocgcore.RawMessage) *Prompt {
 		}
 		p.CanToBP = r.U8() != 0
 		p.CanToEP = r.U8() != 0
+		if r.Left() > 0 {
+			p.CanShuffle = r.U8() != 0
+		}
 		return p
 
 	case ocgcore.MsgSelectBattleCmd:
@@ -133,7 +136,7 @@ func ParsePrompt(cat *catalog.Catalog, m ocgcore.RawMessage) *Prompt {
 			code := r.U32()
 			con := r.U8()
 			loc := uint32(r.U8())
-			seq := r.U32()
+			seq := uint32(r.U8())
 			direct := r.U8() != 0
 			pc := mkCard(i, code, con, loc, seq, 0, 0)
 			pc.DirectAtk = direct
@@ -237,12 +240,18 @@ func ParsePrompt(cat *catalog.Catalog, m ocgcore.RawMessage) *Prompt {
 		for i := uint32(0); i < selCnt; i++ {
 			code := r.U32()
 			loc := r.LocInfo()
+			if loc.Controller != p.Player && (loc.Position&ocgcore.PosFaceDown) != 0 {
+				code = 0
+			}
 			p.Cards = append(p.Cards, mkCard(i, code, loc.Controller, loc.Location, loc.Sequence, loc.Position, 0))
 		}
 		unselCnt := r.U32()
 		for i := uint32(0); i < unselCnt; i++ {
 			code := r.U32()
 			loc := r.LocInfo()
+			if loc.Controller != p.Player && (loc.Position&ocgcore.PosFaceDown) != 0 {
+				code = 0
+			}
 			pc := mkCard(selCnt+i, code, loc.Controller, loc.Location, loc.Sequence, loc.Position, 0)
 			pc.Selected = true
 			p.Cards = append(p.Cards, pc)
@@ -413,15 +422,23 @@ func ParsePrompt(cat *catalog.Catalog, m ocgcore.RawMessage) *Prompt {
 		ctype := r.U16()
 		ccount := r.U16()
 		cnt := r.U32()
+		cname := ""
+		if cat != nil {
+			cname = cat.ResolveCounterName(ctype)
+		}
 		p := &Prompt{
 			Type:         m.Type,
 			Kind:         "counter",
 			Player:       pl,
 			CounterType:  ctype,
+			CounterName:  cname,
 			CounterCount: ccount,
-			TitleDE:      fmt.Sprintf("Entferne %d Zählmarke(n)", ccount),
+			TitleDE:      fmt.Sprintf("Entferne %d %s", ccount, cname),
 			TitleEN:      fmt.Sprintf("Remove %d counter(s)", ccount),
 			Raw:          m,
+		}
+		if cname == "" {
+			p.TitleDE = fmt.Sprintf("Entferne %d Zählmarke(n)", ccount)
 		}
 		for i := uint32(0); i < cnt; i++ {
 			code := r.U32()
@@ -434,6 +451,17 @@ func ParsePrompt(cat *catalog.Catalog, m ocgcore.RawMessage) *Prompt {
 			p.Cards = append(p.Cards, pc)
 		}
 		return p
+
+	case ocgcore.MsgRockPaperScissors:
+		pl := r.U8()
+		return &Prompt{
+			Type:    m.Type,
+			Kind:    "rps",
+			Player:  pl,
+			TitleDE: "Schere, Stein, Papier!",
+			TitleEN: "Rock, Paper, Scissors!",
+			Raw:     m,
+		}
 
 	case ocgcore.MsgAnnounceAttrib:
 		pl := r.U8()
@@ -469,13 +497,27 @@ func ParsePrompt(cat *catalog.Catalog, m ocgcore.RawMessage) *Prompt {
 
 	case ocgcore.MsgAnnounceCard:
 		pl := r.U8()
+		var opcodes []uint64
+		var opHex []string
+		if r.Left() > 0 {
+			cnt := int(r.U8())
+			opcodes = make([]uint64, 0, cnt)
+			opHex = make([]string, 0, cnt)
+			for i := 0; i < cnt && r.Left() >= 8; i++ {
+				op := r.U64()
+				opcodes = append(opcodes, op)
+				opHex = append(opHex, fmt.Sprintf("0x%x", op))
+			}
+		}
 		return &Prompt{
-			Type:    m.Type,
-			Kind:    "announce",
-			Player:  pl,
-			TitleDE: "Kartenname ansagen",
-			TitleEN: "Declare a card name",
-			Raw:     m,
+			Type:            m.Type,
+			Kind:            "announce",
+			Player:          pl,
+			AnnounceOpcodes: opcodes,
+			AnnounceOpHex:   opHex,
+			TitleDE:         "Kartenname ansagen",
+			TitleEN:         "Declare a card name",
+			Raw:             m,
 		}
 
 	case ocgcore.MsgAnnounceNumber:
@@ -490,9 +532,29 @@ func ParsePrompt(cat *catalog.Catalog, m ocgcore.RawMessage) *Prompt {
 			Raw:     m,
 		}
 		for i := uint8(0); i < cnt; i++ {
-			p.Numbers = append(p.Numbers, uint32(r.U64()))
+			p.Numbers = append(p.Numbers, r.U64())
 		}
 		return p
 	}
 	return nil
+}
+
+// ApplySelectHint enriches generic selection prompts using the preceding MSG_HINT (HINT_SELECTMSG).
+func ApplySelectHint(cat *catalog.Catalog, p *Prompt, hintDesc uint64) {
+	if cat == nil || p == nil || hintDesc == 0 {
+		return
+	}
+	switch p.Kind {
+	case "card", "tribute", "unselect", "place", "sum", "option":
+		txt := cat.ResolveEffectString(hintDesc)
+		if txt == "" {
+			return
+		}
+		if p.EffectText == "" {
+			p.EffectText = txt
+		}
+		if p.Kind == "card" || p.Kind == "place" {
+			p.TitleDE = txt
+		}
+	}
 }

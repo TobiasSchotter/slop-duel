@@ -75,11 +75,12 @@ type SearchResult struct {
 
 // Catalog provides nanosecond in-memory lookup for ocgcore, FTS5 search, and cached card artwork.
 type Catalog struct {
-	db         *sql.DB
-	artDir     string
-	byID       map[uint32]*CardMeta
-	strings    map[uint32][16]string
-	sysStrings map[uint64]string
+	db          *sql.DB
+	artDir      string
+	byID        map[uint32]*CardMeta
+	strings     map[uint32][16]string
+	sysStrings  map[uint64]string
+	counterNames map[uint16]string
 
 	artMu      sync.Mutex
 	artLimiter <-chan time.Time
@@ -108,13 +109,14 @@ func Open(dbPath, artDir string) (*Catalog, error) {
 	}
 
 	c := &Catalog{
-		db:         db,
-		artDir:     artDir,
-		byID:       make(map[uint32]*CardMeta, 16000),
-		strings:    make(map[uint32][16]string, 10000),
-		sysStrings: make(map[uint64]string, 800),
-		artLimiter: time.Tick(110 * time.Millisecond), // <= 9 req/s (well below YGOPRODeck 20/s limit)
-		httpClient: &http.Client{Timeout: 15 * time.Second},
+		db:           db,
+		artDir:       artDir,
+		byID:         make(map[uint32]*CardMeta, 16000),
+		strings:      make(map[uint32][16]string, 10000),
+		sysStrings:   make(map[uint64]string, 800),
+		counterNames: make(map[uint16]string, 128),
+		artLimiter:   time.Tick(110 * time.Millisecond), // <= 9 req/s (well below YGOPRODeck 20/s limit)
+		httpClient:   &http.Client{Timeout: 15 * time.Second},
 	}
 
 	if err := c.preload(); err != nil {
@@ -137,6 +139,18 @@ func (c *Catalog) loadSystemStrings(path string) {
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
+		if strings.HasPrefix(line, "!counter ") {
+			rest := strings.TrimSpace(strings.TrimPrefix(line, "!counter "))
+			sp := strings.IndexByte(rest, ' ')
+			if sp > 0 {
+				if id, err := strconv.ParseUint(rest[:sp], 0, 16); err == nil {
+					if txt := strings.TrimSpace(rest[sp+1:]); txt != "" {
+						c.counterNames[uint16(id)] = strings.ReplaceAll(txt, "\u00a0", " ")
+					}
+				}
+			}
+			continue
+		}
 		if !strings.HasPrefix(line, "!system ") {
 			continue
 		}
@@ -155,11 +169,253 @@ func (c *Catalog) loadSystemStrings(path string) {
 		}
 		// Clean up non-breaking spaces and raw C format placeholders if shown standalone
 		txt = strings.ReplaceAll(txt, "\u00a0", " ")
-		txt = strings.ReplaceAll(txt, "\"%ls\"", "diese Karte")
-		txt = strings.ReplaceAll(txt, "[%ls]", "diese Karte")
-		txt = strings.ReplaceAll(txt, "%ls", "diese Karte")
+		if id == 200 {
+			txt = "Effekt dieser Karte aktivieren?"
+		} else {
+			txt = strings.ReplaceAll(txt, "\"%ls\"", "diese Karte")
+			txt = strings.ReplaceAll(txt, "[%ls]", "diese Karte")
+			txt = strings.ReplaceAll(txt, "%ls", "diese Karte")
+		}
 		c.sysStrings[id] = txt
 	}
+}
+
+// ResolveCounterName resolves an ocgcore counter type ID (from !counter in strings.conf).
+func (c *Catalog) ResolveCounterName(counterType uint16) string {
+	if name, ok := c.counterNames[counterType]; ok && name != "" {
+		return name
+	}
+	return fmt.Sprintf("Zählmarke (0x%x)", counterType)
+}
+
+// IsDeclarable mirrors ocgcore's is_declarable() RPN evaluator (playerop.cpp:1009-1072)
+// so MSG_ANNOUNCE_CARD (Mind Scan, Crossout Designator, Prohibition, Black Goat Laughs, etc.)
+// only accepts cards that ocgcore itself will accept without MSG_RETRY.
+func IsDeclarable(cd *CardMeta, opcodes []uint64) bool {
+	if cd == nil {
+		return false
+	}
+	// Empty filter allows any non-alias, non-token card
+	if len(opcodes) == 0 {
+		return cd.ID == 78734254 || cd.ID == 13857930 ||
+			(cd.Alias == 0 && (cd.Type&0x4001) != 0x4001)
+	}
+	var stack []int64
+	alias, token := false, false
+	pop := func() (int64, bool) {
+		if len(stack) == 0 {
+			return 0, false
+		}
+		v := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		return v, true
+	}
+	boolI := func(b bool) int64 {
+		if b {
+			return 1
+		}
+		return 0
+	}
+	for _, op := range opcodes {
+		switch op {
+		case 0x4000000000000000: // ADD
+			if len(stack) >= 2 {
+				rhs, _ := pop()
+				lhs, _ := pop()
+				stack = append(stack, lhs+rhs)
+			}
+		case 0x4000000100000000: // SUB
+			if len(stack) >= 2 {
+				rhs, _ := pop()
+				lhs, _ := pop()
+				stack = append(stack, lhs-rhs)
+			}
+		case 0x4000000200000000: // MUL
+			if len(stack) >= 2 {
+				rhs, _ := pop()
+				lhs, _ := pop()
+				stack = append(stack, lhs*rhs)
+			}
+		case 0x4000000300000000: // DIV
+			if len(stack) >= 2 {
+				rhs, _ := pop()
+				lhs, _ := pop()
+				if rhs != 0 {
+					stack = append(stack, lhs/rhs)
+				} else {
+					stack = append(stack, 0)
+				}
+			}
+		case 0x4000000400000000: // AND
+			if len(stack) >= 2 {
+				rhs, _ := pop()
+				lhs, _ := pop()
+				stack = append(stack, boolI(lhs != 0 && rhs != 0))
+			}
+		case 0x4000000500000000: // OR
+			if len(stack) >= 2 {
+				rhs, _ := pop()
+				lhs, _ := pop()
+				stack = append(stack, boolI(lhs != 0 || rhs != 0))
+			}
+		case 0x4000000600000000: // NEG
+			if v, ok := pop(); ok {
+				stack = append(stack, -v)
+			}
+		case 0x4000000700000000: // NOT
+			if v, ok := pop(); ok {
+				stack = append(stack, boolI(v == 0))
+			}
+		case 0x4000000800000000: // BAND
+			if len(stack) >= 2 {
+				rhs, _ := pop()
+				lhs, _ := pop()
+				stack = append(stack, lhs&rhs)
+			}
+		case 0x4000000900000000: // BOR
+			if len(stack) >= 2 {
+				rhs, _ := pop()
+				lhs, _ := pop()
+				stack = append(stack, lhs|rhs)
+			}
+		case 0x4000001000000000: // BNOT
+			if v, ok := pop(); ok {
+				stack = append(stack, ^v)
+			}
+		case 0x4000001100000000: // BXOR
+			if len(stack) >= 2 {
+				rhs, _ := pop()
+				lhs, _ := pop()
+				stack = append(stack, lhs^rhs)
+			}
+		case 0x4000001200000000: // LSHIFT
+			if len(stack) >= 2 {
+				rhs, _ := pop()
+				lhs, _ := pop()
+				stack = append(stack, lhs<<uint(rhs))
+			}
+		case 0x4000001300000000: // RSHIFT
+			if len(stack) >= 2 {
+				rhs, _ := pop()
+				lhs, _ := pop()
+				stack = append(stack, lhs>>uint(rhs))
+			}
+		case 0x4000001400000000: // ALLOW_ALIASES
+			alias = true
+		case 0x4000001500000000: // ALLOW_TOKENS
+			token = true
+		case 0x4000010000000000: // ISCODE
+			if v, ok := pop(); ok {
+				stack = append(stack, boolI(cd.ID == uint32(v)))
+			}
+		case 0x4000010100000000: // ISSETCARD
+			if v, ok := pop(); ok {
+				setCode := uint16(v)
+				setType := setCode & 0x0fff
+				setSub := setCode & 0xf000
+				res := false
+				for _, sc := range cd.Setcodes {
+					if (sc&0x0fff) == setType && (sc&0xf000&setSub) == setSub {
+						res = true
+						break
+					}
+				}
+				stack = append(stack, boolI(res))
+			}
+		case 0x4000010200000000: // ISTYPE
+			if v, ok := pop(); ok {
+				stack = append(stack, int64(cd.Type)&v)
+			}
+		case 0x4000010300000000: // ISRACE
+			if v, ok := pop(); ok {
+				stack = append(stack, int64(cd.Race)&v)
+			}
+		case 0x4000010400000000: // ISATTRIBUTE
+			if v, ok := pop(); ok {
+				stack = append(stack, int64(cd.Attribute)&v)
+			}
+		case 0x4000010500000000: // GETCODE
+			stack = append(stack, int64(cd.ID))
+		case 0x4000010700000000: // GETTYPE
+			stack = append(stack, int64(cd.Type))
+		case 0x4000010800000000: // GETRACE
+			stack = append(stack, int64(cd.Race))
+		case 0x4000010900000000: // GETATTRIBUTE
+			stack = append(stack, int64(cd.Attribute))
+		default:
+			stack = append(stack, int64(op))
+		}
+	}
+	if len(stack) != 1 || stack[0] == 0 {
+		return false
+	}
+	// CARD_MARINE_DOLPHIN (78734254) & CARD_TWINKLE_MOSS (13857930) are always declarable
+	if cd.ID == 78734254 || cd.ID == 13857930 {
+		return true
+	}
+	return (alias || cd.Alias == 0) && (token || (cd.Type&0x4001) != 0x4001)
+}
+
+// FindDeclarableCards searches the catalog for cards satisfying an MSG_ANNOUNCE_CARD RPN filter.
+// Optional preferred IDs are checked first (e.g. for Bot AI or quick suggestions).
+func (c *Catalog) FindDeclarableCards(query string, opcodes []uint64, preferred []uint32, limit int) []CardMeta {
+	if limit <= 0 || limit > 60 {
+		limit = 24
+	}
+	q := strings.ToLower(strings.TrimSpace(query))
+	matchesQuery := func(m *CardMeta) bool {
+		if q == "" {
+			return true
+		}
+		return strings.Contains(strings.ToLower(m.NameDE), q) ||
+			strings.Contains(strings.ToLower(m.NameEN), q)
+	}
+	seen := make(map[uint32]bool, limit)
+	out := make([]CardMeta, 0, limit)
+	for _, id := range preferred {
+		if seen[id] {
+			continue
+		}
+		if m, ok := c.byID[id]; ok && IsDeclarable(m, opcodes) && matchesQuery(m) {
+			seen[id] = true
+			out = append(out, *m)
+			if len(out) >= limit {
+				return out
+			}
+		}
+	}
+	// If query is empty and preferred didn't fill, scan famous staples first then catalog
+	if q == "" {
+		staples := []uint32{
+			14558127, 10045474, 24224830, 27204311, 97268402, 59438930, 84192580,
+			46986414, 89631139, 48680970, 84211599, 65681983, 15259703,
+		}
+		for _, id := range staples {
+			if seen[id] {
+				continue
+			}
+			if m, ok := c.byID[id]; ok && IsDeclarable(m, opcodes) {
+				seen[id] = true
+				out = append(out, *m)
+				if len(out) >= limit {
+					return out
+				}
+			}
+		}
+	}
+	for _, m := range c.byID {
+		if seen[m.ID] {
+			continue
+		}
+		if matchesQuery(m) && IsDeclarable(m, opcodes) {
+			seen[m.ID] = true
+			out = append(out, *m)
+			if len(out) >= limit {
+				return out
+			}
+		}
+	}
+	return out
 }
 
 func (c *Catalog) Close() error {
@@ -255,6 +511,8 @@ func (c *Catalog) GetBatch(ids []uint32) map[uint32]*CardMeta {
 // Common YGOPro/EDOPro system string IDs (strings.conf) used when scripts pass bare integers
 // instead of aux.Stringid(code, idx).
 var systemEffectStrings = map[uint64]string{
+	30:   "Replay: Angriff fortsetzen? / Replay: Continue attack?",
+	31:   "Direkt angreifen? / Attack directly?",
 	60:   "Kopf / Heads",
 	61:   "Zahl / Tails",
 	70:   "Monster",
