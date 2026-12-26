@@ -26,7 +26,7 @@ const (
 
 	defaultGoogleAuthURL     = "https://accounts.google.com/o/oauth2/v2/auth"
 	defaultGoogleTokenURL    = "https://oauth2.googleapis.com/token"
-	defaultGoogleUserinfoURL = "https://openidconnect.googleapis.com/userinfo"
+	defaultGoogleUserinfoURL = "https://openidconnect.googleapis.com/v1/userinfo"
 )
 
 // ipRateLimiter tracks failed login attempts per IP over a sliding window.
