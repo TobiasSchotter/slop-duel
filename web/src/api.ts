@@ -103,5 +103,9 @@ export async function askCoach(lang: Lang, state: BoardState, question = ''): Pr
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ lang, state, question }),
   });
-  return res.json();
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `HTTP ${res.status}`);
+  }
+  return data;
 }

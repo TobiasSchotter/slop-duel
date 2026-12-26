@@ -77,6 +77,40 @@ export const App: React.FC = () => {
     };
   }, []);
 
+  // Guard against accidental browser Back / trackpad swipe / tab close during an active duel!
+  const duelActive = Boolean(duelState && duelState.winner == null);
+  useEffect(() => {
+    if (!duelActive) return;
+
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+
+    window.history.pushState({ slopDuelGuard: true }, '', window.location.href);
+    const handlePopState = () => {
+      const msg =
+        lang === 'de'
+          ? 'Du bist gerade mitten in einem laufenden Duell! Wirklich verlassen? (Tipp: Für „Zug zurück“ nutze oben den Button „Rückgängig“.)'
+          : 'You are in the middle of an active duel! Really leave? (Tip: Use the in-game "Undo" button to revert a move.)';
+      const leave = window.confirm(msg);
+      if (leave) {
+        wsRef.current?.close();
+        wsRef.current = null;
+        setDuelState(null);
+      } else {
+        window.history.pushState({ slopDuelGuard: true }, '', window.location.href);
+      }
+    };
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, [duelActive, lang]);
+
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 4000);

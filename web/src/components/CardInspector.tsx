@@ -16,10 +16,12 @@ interface Props {
 export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginnerHelp, onOpenRules }) => {
   const [meta, setMeta] = useState<CardMeta | null>(null);
   const [activeTerm, setActiveTerm] = useState<GlossaryTerm | null>(null);
+  const [zoomOpen, setZoomOpen] = useState(false);
 
   useEffect(() => {
     let alive = true;
     setActiveTerm(null);
+    setZoomOpen(false);
     if (!cardId) {
       setMeta(null);
       return;
@@ -65,28 +67,40 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
   const segments = beginnerHelp ? tokenizePSCT(desc, lang) : [{ text: desc }];
 
   return (
-    <div className="flex flex-col h-full overflow-y-auto p-3 gap-3 text-sm">
-      <div className="flex gap-3 items-start">
-        <img
-          src={cardArtUrl(meta.id, 'small')}
-          alt={name}
-          className="w-24 sm:w-28 rounded-lg border border-borderline shadow-lg shrink-0 bg-slate-900 object-cover"
-          loading="lazy"
-        />
-        <div className="min-w-0 flex-1 space-y-1">
+    <div className="flex flex-col h-full overflow-y-auto p-3 gap-2.5 text-sm">
+      {/* Large, crisp card preview (click to zoom full-size!) */}
+      <div className="flex flex-col items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setZoomOpen(true)}
+          className="group relative rounded-xl overflow-hidden border border-borderline hover:border-gold shadow-xl bg-slate-900 transition"
+          title={lang === 'de' ? 'Klicken zum Vergrößern' : 'Click to zoom'}
+        >
+          <img
+            src={cardArtUrl(meta.id, 'full')}
+            alt={name}
+            className="w-40 sm:w-44 aspect-[59/86] object-cover block"
+            loading="lazy"
+          />
+          <span className="opacity-0 group-hover:opacity-100 absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-obsidian/85 text-[10px] text-gold font-bold transition">
+            🔍 Zoom
+          </span>
+        </button>
+
+        <div className="w-full space-y-1 text-center">
           <div className="font-bold text-base text-gold leading-tight break-words">{name}</div>
           {subName && <div className="text-[11px] text-slate-400 truncate">{subName}</div>}
-          <div className="inline-block text-[11px] px-2 py-0.5 rounded bg-slate-800/90 border border-borderline text-cyanfx">
-            {cardTypeLabel(meta.type, lang)}
-          </div>
-          {isMonster && (
-            <div className="flex flex-wrap gap-1.5 text-xs pt-1">
-              {meta.attribute > 0 && (
-                <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200 font-medium">
-                  {attrLabel(meta.attribute, lang)}
-                </span>
-              )}
-              {isLink ? (
+          <div className="flex flex-wrap justify-center gap-1.5 pt-0.5 text-[11px]">
+            <span className="px-2 py-0.5 rounded bg-slate-800/90 border border-borderline text-cyanfx">
+              {cardTypeLabel(meta.type, lang)}
+            </span>
+            {isMonster && meta.attribute > 0 && (
+              <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-200 font-medium">
+                {attrLabel(meta.attribute, lang)}
+              </span>
+            )}
+            {isMonster &&
+              (isLink ? (
                 <span className="px-1.5 py-0.5 rounded bg-blue-950/90 text-blue-300 border border-blue-700/50 font-semibold">
                   LINK-{meta.level}
                 </span>
@@ -98,16 +112,15 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
                 <span className="px-1.5 py-0.5 rounded bg-amber-950/60 text-amber-300 border border-amber-700/40 font-semibold">
                   ★ {meta.level}
                 </span>
-              )}
-              {isPendulum && (
-                <span className="px-1.5 py-0.5 rounded bg-emerald-950/70 text-emerald-300 border border-emerald-700/40 font-semibold">
-                  Pendel {meta.lscale}/{meta.rscale}
-                </span>
-              )}
-            </div>
-          )}
+              ))}
+            {isPendulum && (
+              <span className="px-1.5 py-0.5 rounded bg-emerald-950/70 text-emerald-300 border border-emerald-700/40 font-semibold">
+                Pendel {meta.lscale}/{meta.rscale}
+              </span>
+            )}
+          </div>
           {isMonster && (
-            <div className="flex gap-3 text-xs font-mono pt-1">
+            <div className="flex justify-center gap-3 text-xs font-mono pt-0.5">
               <span className="text-rose-300 font-bold">
                 ATK {atk < 0 ? '?' : atk}
                 {liveCard && liveCard.base_attack !== undefined && liveCard.attack !== liveCard.base_attack && (
@@ -131,6 +144,20 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
           )}
         </div>
       </div>
+
+      {/* Full-size card zoom lightbox */}
+      {zoomOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setZoomOpen(false)}
+        >
+          <img
+            src={cardArtUrl(meta.id, 'full')}
+            alt={name}
+            className="max-h-[88vh] max-w-[90vw] rounded-2xl border-2 border-gold/60 shadow-2xl"
+          />
+        </div>
+      )}
 
       {/* Effect Text with interactive PSCT keyword chips */}
       <div className="rounded-xl bg-abyss/90 border border-borderline p-3 leading-relaxed text-[13px] text-slate-200 whitespace-pre-wrap">

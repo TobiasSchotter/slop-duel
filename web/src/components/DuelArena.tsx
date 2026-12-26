@@ -218,13 +218,22 @@ export const DuelArena: React.FC<Props> = ({
       const res = await askCoach(lang, state, q);
       const label =
         q || (lang === 'de' ? 'Was soll ich jetzt tun?' : 'What should I do right now?');
-      setCoachHistory((prev) => [{ q: label, a: res.advice }, ...prev].slice(0, 10));
+      const answer =
+        (res.advice || '').trim() ||
+        (lang === 'de'
+          ? 'Der Coach konnte gerade keine Antwort generieren — bitte nochmal klicken.'
+          : 'Coach returned an empty response — please click again.');
+      setCoachHistory((prev) => [{ q: label, a: answer }, ...prev].slice(0, 10));
       setCoachInput('');
-    } catch {
+    } catch (e: unknown) {
+      const errTxt = e instanceof Error ? e.message : String(e);
       setCoachHistory((prev) => [
         {
           q: q || 'KI-Coach',
-          a: lang === 'de' ? 'KI-Coach nicht erreichbar.' : 'AI Coach unreachable.',
+          a:
+            lang === 'de'
+              ? `KI-Coach Fehler: ${errTxt}`
+              : `AI Coach error: ${errTxt}`,
         },
         ...prev,
       ]);
@@ -807,29 +816,72 @@ export const DuelArena: React.FC<Props> = ({
               </div>
             </div>
 
-            {/* Player Hand Fan */}
-            <div className="flex items-end justify-center gap-1.5 overflow-x-auto h-[74px] sm:h-[82px] pb-0.5">
+            {/* Player Hand Fan — larger cards + crystal-clear action badge so you know WHY a card glows! */}
+            <div className="flex items-end justify-center gap-2 overflow-x-auto h-[96px] sm:h-[108px] pt-2 pb-0.5">
               {p0.hand.map((c) => {
                 const key = `${c.controller}:${c.location}:${c.sequence}`;
-                const playable = !fieldTargetMode && (actionsByKey.get(key)?.length || 0) > 0;
+                const acts = !fieldTargetMode ? actionsByKey.get(key) || [] : [];
+                const proactive = acts.find(
+                  (a) => a.cmd === 'summon' || a.cmd === 'spsummon' || a.cmd === 'activate',
+                );
+                const onlySet = !proactive && acts.length > 0;
+                const badgeText = proactive
+                  ? proactive.cmd === 'summon'
+                    ? lang === 'de' ? 'RUFEN' : 'SUMMON'
+                    : proactive.cmd === 'spsummon'
+                      ? lang === 'de' ? 'SPEZIAL' : 'SPECIAL'
+                      : lang === 'de' ? 'AKTIV.' : 'USE'
+                  : onlySet
+                    ? 'SET'
+                    : '';
+
                 return (
                   <button
                     key={`${c.sequence}-${c.code}`}
                     onMouseEnter={() => setInspectCard({ code: c.code, live: c })}
                     onClick={() => handleCardClick(c)}
-                    className={`relative shrink-0 h-[66px] sm:h-[74px] aspect-[59/86] rounded-md overflow-hidden border-2 transition-transform hover:-translate-y-1.5 ${
-                      playable && beginnerHelp
-                        ? 'border-cyanfx playable-glow -translate-y-0.5'
-                        : playable
+                    className={`relative shrink-0 h-[84px] sm:h-[96px] aspect-[59/86] rounded-md border-2 transition-transform hover:-translate-y-2 ${
+                      proactive && beginnerHelp
+                        ? 'border-cyanfx playable-glow -translate-y-1'
+                        : proactive
                           ? 'border-amber-400'
-                          : 'border-slate-700'
+                          : onlySet
+                            ? 'border-amber-600/70 border-dashed'
+                            : 'border-slate-700 opacity-85'
                     }`}
                   >
-                    <img src={cardArtUrl(c.code, 'small')} alt="" className="w-full h-full object-cover" />
+                    <img
+                      src={cardArtUrl(c.code, 'small')}
+                      alt=""
+                      className="w-full h-full object-cover rounded-[4px]"
+                    />
+                    {beginnerHelp && badgeText && (
+                      <span
+                        className={`absolute -top-2 left-1/2 -translate-x-1/2 px-1.5 py-0.2 rounded text-[8px] font-black tracking-wide whitespace-nowrap shadow ${
+                          proactive
+                            ? 'bg-cyan-400 text-obsidian'
+                            : 'bg-slate-800 border border-amber-500/60 text-amber-300'
+                        }`}
+                      >
+                        {badgeText}
+                      </span>
+                    )}
                   </button>
                 );
               })}
             </div>
+            {beginnerHelp && (
+              <div className="flex justify-center gap-3 text-[10px] text-slate-400 leading-none pb-0.5">
+                <span className="flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-cyan-400 inline-block" />
+                  {lang === 'de' ? 'Leuchtend = direkt spielbar (anklicken)' : 'Glowing = playable now (click)'}
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-amber-600 inline-block" />
+                  {lang === 'de' ? 'SET = nur verdeckt legbar' : 'SET = set face-down only'}
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Interactive Engine Prompt Modal scoped over the center board so Card Inspector & Duel Log stay crisp & readable! */}
@@ -941,7 +993,15 @@ export const DuelArena: React.FC<Props> = ({
                     >
                       <div className="text-[11px] font-bold text-gold">{item.q}</div>
                       <div className="text-slate-100 whitespace-pre-wrap leading-relaxed">
-                        {item.a}
+                        {item.a.split(/(\*\*[^*]+\*\*)/g).map((seg, si) =>
+                          seg.startsWith('**') && seg.endsWith('**') ? (
+                            <strong key={si} className="text-gold font-bold">
+                              {seg.slice(2, -2)}
+                            </strong>
+                          ) : (
+                            <React.Fragment key={si}>{seg}</React.Fragment>
+                          ),
+                        )}
                       </div>
                     </div>
                   ))

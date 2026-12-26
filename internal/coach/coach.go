@@ -41,7 +41,7 @@ func NewFromEnv(cat *catalog.Catalog) *Coach {
 		baseURL: base,
 		apiKey:  os.Getenv("LLM_API_KEY"),
 		model:   model,
-		client:  &http.Client{Timeout: 30 * time.Second},
+		client:  &http.Client{Timeout: 60 * time.Second},
 	}
 }
 
@@ -114,7 +114,7 @@ Wichtige Regeln für deine Antwort:
 			{"role": "user", "content": userPrompt},
 		},
 		"temperature": 0.25,
-		"max_tokens":  500,
+		"max_tokens":  2500,
 	}
 	raw, _ := json.Marshal(payload)
 
@@ -138,17 +138,26 @@ Wichtige Regeln für deine Antwort:
 
 	var parsed struct {
 		Choices []struct {
-			Message struct {
-				Content string `json:"content"`
+			FinishReason string `json:"finish_reason"`
+			Message      struct {
+				Content          string `json:"content"`
+				ReasoningContent string `json:"reasoning_content"`
 			} `json:"message"`
 		} `json:"choices"`
 	}
 	if err := json.Unmarshal(body, &parsed); err != nil || len(parsed.Choices) == 0 {
 		return Response{}, fmt.Errorf("unexpected llm response")
 	}
+	advice := strings.TrimSpace(parsed.Choices[0].Message.Content)
+	if advice == "" {
+		advice = strings.TrimSpace(parsed.Choices[0].Message.ReasoningContent)
+	}
+	if advice == "" {
+		return Response{}, fmt.Errorf("empty llm response (finish_reason=%s)", parsed.Choices[0].FinishReason)
+	}
 	return Response{
 		Enabled: true,
-		Advice:  strings.TrimSpace(parsed.Choices[0].Message.Content),
+		Advice:  advice,
 		Model:   c.model,
 	}, nil
 }
