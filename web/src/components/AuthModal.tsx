@@ -10,11 +10,12 @@ import {
   LogOut,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Trophy,
   UserPlus,
   X,
 } from 'lucide-react';
-import { loginLocalAccount, logoutAccount, registerLocalAccount } from '../api';
+import { deleteMyAccount, loginLocalAccount, logoutAccount, registerLocalAccount } from '../api';
 import { AuthUser, Lang } from '../types';
 
 interface Props {
@@ -24,6 +25,7 @@ interface Props {
   onClose: () => void;
   onAuthSuccess: (user: AuthUser) => void;
   onLogout: () => void;
+  onAccountDeleted?: () => void;
 }
 
 function getInitials(name?: string, username?: string): string {
@@ -63,6 +65,7 @@ export const AuthModal: React.FC<Props> = ({
   onClose,
   onAuthSuccess,
   onLogout,
+  onAccountDeleted,
 }) => {
   const isDE = lang === 'de';
   const [tab, setTab] = useState<'login' | 'register'>('login');
@@ -73,6 +76,7 @@ export const AuthModal: React.FC<Props> = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [avatarBroken, setAvatarBroken] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     setAvatarBroken(false);
@@ -167,6 +171,22 @@ export const AuthModal: React.FC<Props> = ({
     }
   };
 
+  const handleDeleteAccount = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await deleteMyAccount();
+      if (onAccountDeleted) onAccountDeleted();
+      else onLogout();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      setError(msg || (isDE ? 'Konto konnte nicht gelöscht werden.' : 'Failed to delete account.'));
+      setConfirmDelete(false);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-obsidian/85 backdrop-blur-sm p-3 sm:p-4 safe-y overflow-y-auto"
@@ -253,7 +273,7 @@ export const AuthModal: React.FC<Props> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gold/15 border border-gold/40 text-gold text-xs font-bold">
                   <Trophy className="w-3.5 h-3.5" />
-                  <span>🏆 Elo {user.elo}</span>
+                  <span>Elo {user.elo}</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-xs font-semibold">
                   <Cloud className="w-3.5 h-3.5" />
@@ -304,6 +324,48 @@ export const AuthModal: React.FC<Props> = ({
                   )}
                   <span>{isDE ? 'Abmelden' : 'Sign Out'}</span>
                 </button>
+              </div>
+
+              {/* 2-Step GDPR Art. 17 Account Deletion */}
+              <div className="pt-3 border-t border-borderline/60">
+                {confirmDelete ? (
+                  <div className="rounded-xl bg-rose-950/70 border border-rose-500/50 p-3 space-y-2.5">
+                    <p className="text-xs text-rose-100 leading-relaxed">
+                      {isDE
+                        ? 'Wirklich dauerhaft löschen? Dein Konto, deine Match-Historie, Elo-Wertung und Cloud-Favoriten werden unwiderruflich entfernt.'
+                        : 'Permanently delete your account? Your profile, match history, Elo rating, and cloud favorites will be irreversibly removed.'}
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setConfirmDelete(false)}
+                        className="flex-1 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition"
+                      >
+                        {isDE ? 'Abbrechen' : 'Cancel'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={handleDeleteAccount}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold transition disabled:opacity-60"
+                      >
+                        {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                        <span>{isDE ? 'Endgültig löschen' : 'Confirm Delete'}</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setConfirmDelete(true)}
+                    className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 text-xs text-slate-400 hover:text-rose-300 transition"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{isDE ? 'Konto löschen' : 'Delete Account'}</span>
+                  </button>
+                )}
               </div>
             </>
           ) : (
@@ -388,7 +450,7 @@ export const AuthModal: React.FC<Props> = ({
                     autoCapitalize="none"
                     autoCorrect="off"
                     spellCheck={false}
-                    maxLength={32}
+                    maxLength={24}
                     placeholder={isDE ? 'z. B. kaiba99' : 'e.g. kaiba99'}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-abyss border border-borderline focus:border-cyanfx focus:outline-none text-sm text-white placeholder-slate-500 transition"
                   />
@@ -408,7 +470,7 @@ export const AuthModal: React.FC<Props> = ({
                       value={displayName}
                       onChange={(e) => setDisplayName(e.target.value)}
                       autoComplete="nickname"
-                      maxLength={40}
+                      maxLength={32}
                       placeholder={isDE ? 'z. B. Seto Kaiba' : 'e.g. Seto Kaiba'}
                       className="w-full px-3.5 py-2.5 rounded-xl bg-abyss border border-borderline focus:border-cyanfx focus:outline-none text-sm text-white placeholder-slate-500 transition"
                     />
@@ -429,7 +491,7 @@ export const AuthModal: React.FC<Props> = ({
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       autoComplete={tab === 'login' ? 'current-password' : 'new-password'}
-                      maxLength={128}
+                      maxLength={72}
                       placeholder={
                         tab === 'register'
                           ? isDE

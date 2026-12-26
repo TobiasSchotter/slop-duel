@@ -312,8 +312,10 @@ export const StatsView: React.FC<Props> = ({
       >
         {renderDeckArt(d.deck_id, 'w-12 h-12 sm:w-14 sm:h-14')}
         <div className="min-w-0 flex-1 space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="font-bold text-sm text-white truncate">{label}</div>
+          <div className="flex items-start justify-between gap-2">
+            <div className="font-bold text-sm text-white line-clamp-2 leading-snug" title={label}>
+              {label}
+            </div>
             <span
               className={`text-sm font-extrabold shrink-0 ${
                 pct >= 55 ? 'text-emerald-400' : pct >= 45 ? 'text-gold' : 'text-rose-400'
@@ -937,7 +939,7 @@ export const StatsView: React.FC<Props> = ({
                   <span>{isDE ? 'Rang' : 'Rank'}</span>
                   <span>{isDE ? 'Duellant' : 'Duelist'}</span>
                   <span className="text-right">Elo</span>
-                  <span className="text-right">PvP S/N</span>
+                  <span className="text-right">{isDE ? 'PvP S/N' : 'PvP W/L'}</span>
                   <span className="text-right">{isDE ? 'Winrate' : 'Winrate'}</span>
                 </div>
 

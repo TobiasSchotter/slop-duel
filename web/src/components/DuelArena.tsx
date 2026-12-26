@@ -107,6 +107,12 @@ export const DuelArena: React.FC<Props> = ({
   const nextCoachIdRef = useRef(1);
   const [rightTab, setRightTab] = useState<'coach' | 'log'>(() => (allowCoach ? 'coach' : 'log'));
   const [mobilePanel, setMobilePanel] = useState<'none' | 'inspector' | 'log'>('none');
+
+  useEffect(() => {
+    if (!allowCoach && rightTab === 'coach') {
+      setRightTab('log');
+    }
+  }, [allowCoach, rightTab]);
   const [fieldSelected, setFieldSelected] = useState<number[]>([]);
   const [sfxOn, setSfxOn] = useState(() => duelAudio.isSfxEnabled());
   const [musicOn, setMusicOn] = useState(() => duelAudio.isMusicEnabled());
@@ -993,6 +999,7 @@ export const DuelArena: React.FC<Props> = ({
                 : 'bg-slate-900 border-slate-700 text-slate-500'
             }`}
             title={lang === 'de' ? 'Sound-Effekte an/aus' : 'Toggle sound effects'}
+            aria-label={lang === 'de' ? 'Sound-Effekte an/aus' : 'Toggle sound effects'}
           >
             {sfxOn ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
           </button>
@@ -1024,13 +1031,21 @@ export const DuelArena: React.FC<Props> = ({
                 : 'bg-panel border-borderline text-gold'
             }`}
           >
-            Coach
+            {allowCoach ? 'Coach' : 'Log'}
           </button>
 
           <button
-            onClick={onSurrender}
+            onClick={() => {
+              const ok = window.confirm(
+                lang === 'de'
+                  ? 'Möchtest du dieses Duell wirklich aufgeben?'
+                  : 'Are you sure you want to surrender this duel?',
+              );
+              if (ok) onSurrender();
+            }}
             className="p-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900 border border-rose-800 text-rose-300"
             title={t('surrender', lang)}
+            aria-label={t('surrender', lang)}
           >
             <Flag className="w-3.5 h-3.5" />
           </button>
@@ -1244,7 +1259,7 @@ export const DuelArena: React.FC<Props> = ({
                 label="RMV"
                 count={p1.banished.length}
                 accent="border-cyan-800/60 text-cyan-400"
-                onClick={() => setPileModal({ title: `Bot ${t('banished', lang)}`, cards: p1.banished })}
+                onClick={() => setPileModal({ title: `${opponentLabel} ${t('banished', lang)}`, cards: p1.banished })}
               />
               <div />
               <div className="h-full min-h-0 flex items-center justify-center">
@@ -1524,8 +1539,8 @@ export const DuelArena: React.FC<Props> = ({
                 <span className="hidden sm:inline text-slate-500">
                   Keys: <kbd className="text-slate-300">Enter</kbd>/<kbd className="text-slate-300">Esc</kbd> •{' '}
                   <kbd className="text-slate-300">1–9</kbd> • <kbd className="text-slate-300">B</kbd> BP •{' '}
-                  <kbd className="text-slate-300">E</kbd> Ende • <kbd className="text-slate-300">Z</kbd> Undo •{' '}
-                  <kbd className="text-slate-300">C</kbd> Coach
+                  <kbd className="text-slate-300">E</kbd> {lang === 'de' ? 'Ende' : 'End'} •{' '}
+                  <kbd className="text-slate-300">Z</kbd> Undo • <kbd className="text-slate-300">C</kbd> Coach
                 </span>
               </div>
             )}
@@ -1556,7 +1571,7 @@ export const DuelArena: React.FC<Props> = ({
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              <Sparkles className="w-3.5 h-3.5" /> KI-Coach
+              <Sparkles className="w-3.5 h-3.5" /> {lang === 'de' ? 'KI-Coach' : 'AI Coach'}
             </button>
             <button
               onClick={() => setRightTab('log')}
@@ -1609,13 +1624,15 @@ export const DuelArena: React.FC<Props> = ({
                     onClick={() =>
                       triggerCoach(
                         lang === 'de'
-                          ? 'Erkläre einfach, was der Bot gerade gemacht hat und ob Gefahr droht.'
-                          : 'Explain simply what the Bot just did and if I am in danger.',
+                          ? `Erkläre einfach, was ${isPvP ? opponentLabel : 'der Bot'} gerade gemacht hat und ob Gefahr droht.`
+                          : `Explain simply what ${isPvP ? opponentLabel : 'the Bot'} just did and if I am in danger.`,
                       )
                     }
                     className="py-1.5 px-2 rounded-lg bg-abyss hover:bg-slate-800 border border-borderline text-[11px] text-slate-300 font-medium truncate disabled:opacity-50"
                   >
-                    {lang === 'de' ? 'Was tat der Bot?' : 'What did Bot do?'}
+                    {lang === 'de'
+                      ? `Was tat ${isPvP ? opponentLabel : 'der Bot'}?`
+                      : `What did ${isPvP ? opponentLabel : 'Bot'} do?`}
                   </button>
                   <button
                     disabled={coachLoading}
@@ -1726,6 +1743,7 @@ export const DuelArena: React.FC<Props> = ({
                 <button
                   type="submit"
                   disabled={coachLoading || !coachInput.trim()}
+                  aria-label={lang === 'de' ? 'Frage senden' : 'Send question'}
                   className="px-2.5 py-1.5 rounded-lg bg-cyan-500 disabled:opacity-40 hover:bg-cyan-400 text-obsidian font-bold"
                 >
                   <Send className="w-3.5 h-3.5" />
@@ -1798,7 +1816,11 @@ export const DuelArena: React.FC<Props> = ({
                   Info
                 </button>
               )}
-              <button onClick={() => setActionMenu(null)} className="text-slate-400 hover:text-white p-1">
+              <button
+                onClick={() => setActionMenu(null)}
+                aria-label={lang === 'de' ? 'Schließen' : 'Close'}
+                className="text-slate-400 hover:text-white p-1"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1902,7 +1924,11 @@ export const DuelArena: React.FC<Props> = ({
               <span className="font-bold text-sm text-white">
                 {pileModal.title} ({pileModal.cards.length})
               </span>
-              <button onClick={() => setPileModal(null)} className="text-slate-400 hover:text-white">
+              <button
+                onClick={() => setPileModal(null)}
+                aria-label={lang === 'de' ? 'Schließen' : 'Close'}
+                className="text-slate-400 hover:text-white"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1911,19 +1937,32 @@ export const DuelArena: React.FC<Props> = ({
                 <button
                   key={idx}
                   onClick={() => {
-                    if (c.code) setInspectCard({ code: c.code, live: c });
+                    if (c.code) {
+                      setInspectCard({ code: c.code, live: c });
+                      if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                        setMobilePanel('inspector');
+                      }
+                    }
                     setPileModal(null);
                   }}
                   className="text-left rounded-lg bg-abyss border border-borderline p-1"
                 >
-                  <img src={cardArtUrl(c.code, 'small')} alt="" className="w-full aspect-[59/86] object-cover rounded" />
+                  <img
+                    src={cardArtUrl(c.code, 'small')}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    className="w-full aspect-[59/86] object-cover rounded"
+                  />
                   <div className="text-[10px] truncate mt-1 text-slate-200">
                     {lang === 'de' ? c.name_de : c.name_en}
                   </div>
                 </button>
               ))}
               {pileModal.cards.length === 0 && (
-                <div className="col-span-full text-center text-slate-400 text-xs py-8">Leer / Empty</div>
+                <div className="col-span-full text-center text-slate-400 text-xs py-8">
+                  {lang === 'de' ? 'Leer' : 'Empty'}
+                </div>
               )}
             </div>
           </div>
@@ -1976,23 +2015,32 @@ export const DuelArena: React.FC<Props> = ({
           >
             <div className="px-3 py-2.5 bg-abyss border-b border-borderline flex justify-between items-center">
               <div className="flex items-center gap-2 text-xs font-bold">
-                <button
-                  onClick={() => setRightTab('coach')}
-                  className={rightTab === 'coach' ? 'text-cyan-300' : 'text-slate-400'}
-                >
-                  ✨ {lang === 'de' ? 'KI-Coach' : 'AI Coach'}
-                </button>
-                <span className="text-slate-600">|</span>
+                {allowCoach && (
+                  <>
+                    <button
+                      onClick={() => setRightTab('coach')}
+                      className={rightTab === 'coach' ? 'text-cyan-300' : 'text-slate-400'}
+                    >
+                      ✨ {lang === 'de' ? 'KI-Coach' : 'AI Coach'}
+                    </button>
+                    <span className="text-slate-600">|</span>
+                  </>
+                )}
                 <button
                   onClick={() => setRightTab('log')}
-                  className={rightTab === 'log' ? 'text-gold' : 'text-slate-400'}
+                  className={rightTab === 'log' || !allowCoach ? 'text-gold' : 'text-slate-400'}
                 >
                   {t('duelLog', lang)} ({(state.recent_logs || []).length})
                 </button>
               </div>
-              <button onClick={() => setMobilePanel('none')}><X className="w-4 h-4" /></button>
+              <button
+                onClick={() => setMobilePanel('none')}
+                aria-label={lang === 'de' ? 'Schließen' : 'Close'}
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            {rightTab === 'coach' ? (
+            {rightTab === 'coach' && allowCoach ? (
               <div className="flex-1 flex flex-col min-h-0 p-2.5 gap-2">
                 <button
                   disabled={coachLoading}
@@ -2025,13 +2073,34 @@ export const DuelArena: React.FC<Props> = ({
                   ))}
                 </div>
               </div>
+            ) : rightTab === 'coach' && !allowCoach ? (
+              <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-2 text-xs text-slate-400">
+                <Sparkles className="w-6 h-6 text-slate-600" />
+                <div className="font-bold text-slate-200">
+                  {lang === 'de' ? 'KI-Coach im PvP deaktiviert' : 'AI Coach disabled in PvP'}
+                </div>
+                <p>
+                  {lang === 'de'
+                    ? 'Für faire PvP-Duelle ist der KI-Coach standardmäßig aus. Der Host kann im Warteraum „Lern-PvP“ aktivieren.'
+                    : 'AI Coach is off by default for fair PvP duels. The host can enable Learning PvP in the waiting room.'}
+                </p>
+              </div>
             ) : (
               <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5 text-xs">
                 {[...(state.recent_logs || [])].reverse().map((l) => (
                   <div
                     key={l.id}
-                    onClick={() => l.card_code && setInspectCard({ code: l.card_code })}
-                    className="px-2 py-1.5 rounded-lg border border-borderline/60 bg-abyss/70 text-slate-200"
+                    onClick={() => {
+                      if (l.card_code) {
+                        setInspectCard({ code: l.card_code });
+                        if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                          setMobilePanel('inspector');
+                        }
+                      }
+                    }}
+                    className={`px-2 py-1.5 rounded-lg border border-borderline/60 bg-abyss/70 text-slate-200 ${
+                      l.card_code ? 'cursor-pointer hover:border-cyanfx' : ''
+                    }`}
                   >
                     <span className="text-[10px] font-mono text-slate-500 mr-1.5">T{l.turn} {l.phase}</span>
                     {lang === 'de' ? l.text_de : l.text_en}
@@ -2076,9 +2145,13 @@ export const DuelArena: React.FC<Props> = ({
               <div className="text-xs text-cyan-200 space-y-1">
                 {pvpRoom.status === 'between_games' && (
                   <div className="text-amber-200/90">
-                    {lang === 'de'
-                      ? `Spiel ${pvpRoom.game_number + 1} von 3 — der Verlierer der Vorrunde darf anfangen!`
-                      : `Game ${pvpRoom.game_number + 1} of 3 — loser of the previous game goes first!`}
+                    {pvpRoom.match_format === 'bo3' && (pvpRoom.game_number || 1) < 3
+                      ? lang === 'de'
+                        ? `Spiel ${(pvpRoom.game_number || 1) + 1} von 3 — der Verlierer der Vorrunde darf anfangen!`
+                        : `Game ${(pvpRoom.game_number || 1) + 1} of 3 — loser of the previous game goes first!`
+                      : lang === 'de'
+                        ? 'Nächstes Spiel (Entscheidung)!'
+                        : 'Next Game (Tiebreaker)!'}
                   </div>
                 )}
                 {pvpRoom.seats[1 - pvpRoom.my_seat]?.rematch_want
@@ -2102,9 +2175,13 @@ export const DuelArena: React.FC<Props> = ({
                     ? lang === 'de'
                       ? 'Bereit für nächstes Spiel ✓'
                       : 'Ready for Next Game ✓'
-                    : lang === 'de'
-                      ? `Nächstes Spiel (${(pvpRoom.game_number || 1) + 1}/3)`
-                      : `Next Game (${(pvpRoom.game_number || 1) + 1}/3)`
+                    : pvpRoom.match_format === 'bo3' && (pvpRoom.game_number || 1) < 3
+                      ? lang === 'de'
+                        ? `Nächstes Spiel (${(pvpRoom.game_number || 1) + 1}/3)`
+                        : `Next Game (${(pvpRoom.game_number || 1) + 1}/3)`
+                      : lang === 'de'
+                        ? 'Nächstes Spiel (Entscheidung)'
+                        : 'Next Game (Tiebreaker)'
                   : isPvP && pvpRoom?.seats[pvpRoom.my_seat]?.rematch_want
                     ? lang === 'de'
                       ? 'Revanche angefragt ✓'

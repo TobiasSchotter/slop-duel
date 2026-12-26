@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
@@ -10,6 +11,7 @@ import (
 	"log"
 	"math/rand"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -46,6 +48,9 @@ type Server struct {
 	googleUserinfoURL   string
 	oauthHTTPClient     *http.Client
 	loginLimiter        *ipRateLimiter
+	unlockLimiter       *ipRateLimiter
+	registerLimiter     *ipRateLimiter
+	coachLimiter        *ipRateLimiter
 	upgrader            websocket.Upgrader
 }
 
@@ -96,11 +101,48 @@ func main() {
 		googleAllowedEmails: parseAllowedEmails(os.Getenv("GOOGLE_ALLOWED_EMAILS")),
 		publicBaseURL:       strings.TrimSpace(os.Getenv("PUBLIC_BASE_URL")),
 		loginLimiter:        newIPRateLimiter(10, 5*time.Minute),
-		upgrader: websocket.Upgrader{
-			CheckOrigin: func(r *http.Request) bool { return true },
-		},
+		unlockLimiter:       newIPRateLimiter(10, 5*time.Minute),
+		registerLimiter:     newIPRateLimiter(10, 10*time.Minute),
+		coachLimiter:        newIPRateLimiter(20, 10*time.Minute),
+	}
+	srv.upgrader = websocket.Upgrader{
+		CheckOrigin: srv.checkWSOrigin,
 	}
 	pvpMgr.OnMatchComplete = srv.recordPvPMatchComplete
+
+	prewarmCtx, prewarmCancel := context.WithCancel(context.Background())
+	defer prewarmCancel()
+	go func() {
+		var allIDs []uint32
+		var coverIDs []uint32
+		seenAll := make(map[uint32]struct{}, 512)
+		seenCover := make(map[uint32]struct{}, 32)
+		for _, d := range decks.CuratedDecks() {
+			if d.CoverCardID != 0 {
+				if _, ok := seenCover[d.CoverCardID]; !ok {
+					seenCover[d.CoverCardID] = struct{}{}
+					coverIDs = append(coverIDs, d.CoverCardID)
+				}
+				if _, ok := seenAll[d.CoverCardID]; !ok {
+					seenAll[d.CoverCardID] = struct{}{}
+					allIDs = append(allIDs, d.CoverCardID)
+				}
+			}
+			for _, list := range [][]uint32{d.Main, d.Extra, d.Side} {
+				for _, id := range list {
+					if id == 0 {
+						continue
+					}
+					if _, ok := seenAll[id]; !ok {
+						seenAll[id] = struct{}{}
+						allIDs = append(allIDs, id)
+					}
+				}
+			}
+		}
+		cat.PrewarmArtVariant(prewarmCtx, "cropped", coverIDs)
+		cat.PrewarmArt(prewarmCtx, allIDs)
+	}()
 
 	addr := "0.0.0.0:" + port
 	if envOr("BIND_HOST", "") != "" {
@@ -112,6 +154,7 @@ func main() {
 		Addr:              addr,
 		Handler:           srv.routes(),
 		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 	if err := httpSrv.ListenAndServe(); err != nil {
 		log.Fatalf("server error: %v", err)
@@ -146,6 +189,7 @@ func (srv *Server) routes() http.Handler {
 
 	// Optional User Accounts & Google OAuth 2.0
 	mux.HandleFunc("GET /api/auth/me", srv.authOrGuest(srv.handleAuthMe))
+	mux.HandleFunc("DELETE /api/auth/me", srv.handleAuthDeleteMe)
 	mux.HandleFunc("POST /api/auth/register", srv.handleAuthRegister)
 	mux.HandleFunc("POST /api/auth/login", srv.handleAuthLogin)
 	mux.HandleFunc("POST /api/auth/logout", srv.handleAuthLogout)
@@ -216,7 +260,28 @@ func (s *Server) guestRoomCode(r *http.Request) (string, bool) {
 	return s.pvp.ValidateGuestCookie(c.Value)
 }
 
-func (s *Server) setGuestCookie(w http.ResponseWriter, roomCode string) {
+func (s *Server) checkWSOrigin(r *http.Request) bool {
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	if strings.EqualFold(u.Host, r.Host) {
+		return true
+	}
+	if pub := strings.TrimSpace(s.publicBaseURL); pub != "" {
+		if pu, err := url.Parse(pub); err == nil && pu.Host != "" && strings.EqualFold(u.Host, pu.Host) {
+			return true
+		}
+	}
+	host := strings.ToLower(u.Hostname())
+	return host == "localhost" || host == "127.0.0.1" || host == "::1"
+}
+
+func (s *Server) setGuestCookie(w http.ResponseWriter, r *http.Request, roomCode string) {
 	if s.pvp == nil || s.passcode == "" {
 		return
 	}
@@ -226,6 +291,7 @@ func (s *Server) setGuestCookie(w http.ResponseWriter, roomCode string) {
 		Path:     "/",
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
+		Secure:   s.isSecureRequest(r),
 		MaxAge:   int(pvp.GuestCookieTTL.Seconds()),
 	})
 }
@@ -301,7 +367,7 @@ func (s *Server) authStatic(next http.HandlerFunc) http.HandlerFunc {
 		// Allow invited PvP guests visiting /?room=CODE&invite=TOKEN by issuing a 6h room-scoped cookie.
 		q := r.URL.Query()
 		if code, invite := q.Get("room"), q.Get("invite"); code != "" && invite != "" && s.pvp != nil && s.pvp.ValidateInvite(code, invite) {
-			s.setGuestCookie(w, code)
+			s.setGuestCookie(w, r, code)
 			next(w, r)
 			return
 		}
@@ -318,19 +384,27 @@ func (s *Server) handleUnlockPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUnlockPost(w http.ResponseWriter, r *http.Request) {
+	ip := clientIP(r)
+	if !s.unlockLimiter.Allow(ip) {
+		http.Error(w, "Zu viele Versuche. Bitte warte 5 Minuten.", http.StatusTooManyRequests)
+		return
+	}
 	_ = r.ParseForm()
 	if hmac.Equal([]byte(r.FormValue("passcode")), []byte(s.passcode)) {
+		s.unlockLimiter.Reset(ip)
 		http.SetCookie(w, &http.Cookie{
 			Name:     "slop_duel_auth",
 			Value:    s.cookieToken(),
 			Path:     "/",
 			HttpOnly: true,
 			SameSite: http.SameSiteLaxMode,
+			Secure:   s.isSecureRequest(r),
 			MaxAge:   86400 * 30,
 		})
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 		return
 	}
+	s.unlockLimiter.RecordFailure(ip)
 	http.Redirect(w, r, "/unlock?err=1", http.StatusSeeOther)
 }
 
@@ -421,6 +495,7 @@ func (s *Server) handleCardGet(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "card not found"})
 		return
 	}
+	w.Header().Set("Cache-Control", "private, max-age=86400")
 	writeJSON(w, http.StatusOK, c)
 }
 
@@ -434,16 +509,20 @@ func (s *Server) handleCardArt(w http.ResponseWriter, r *http.Request) {
 	if variant == "" {
 		variant = "small"
 	}
-	path, err := s.cat.EnsureArt(uint32(id), variant)
+	path, err := s.cat.EnsureArt(r.Context(), uint32(id), variant)
 	if err != nil {
+		if r.Context().Err() != nil {
+			return
+		}
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	w.Header().Set("Cache-Control", "public, max-age=604800")
 	http.ServeFile(w, r, path)
 }
 
 func (s *Server) handleArchetypes(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, max-age=86400")
 	writeJSON(w, http.StatusOK, map[string]any{"archetypes": s.cat.ListArchetypes()})
 }
 
@@ -529,6 +608,10 @@ func (s *Server) handleDeckExportYDK(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCoachExplain(w http.ResponseWriter, r *http.Request) {
+	if !s.coachLimiter.Take(clientIP(r)) {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "Zu viele Coach-Anfragen. Bitte warte kurz."})
+		return
+	}
 	var req coach.Request
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<20)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -543,6 +626,10 @@ func (s *Server) handleCoachExplain(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCoachCardTLDR(w http.ResponseWriter, r *http.Request) {
+	if !s.coachLimiter.Take(clientIP(r)) {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "Zu viele Coach-Anfragen. Bitte warte kurz."})
+		return
+	}
 	var req struct {
 		CardID uint32 `json:"card_id"`
 		Lang   string `json:"lang"`
@@ -1022,7 +1109,7 @@ func (s *Server) handlePvPGetRoom(w http.ResponseWriter, r *http.Request) {
 	}
 	if !authed && invite != "" && s.pvp.ValidateInvite(code, invite) {
 		authed = true
-		s.setGuestCookie(w, code)
+		s.setGuestCookie(w, r, code)
 	}
 	if !authed {
 		if gc, ok := s.guestRoomCode(r); ok && strings.EqualFold(gc, code) {
@@ -1102,7 +1189,7 @@ func (s *Server) handlePvPJoinRoom(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !s.isAuthed(r) {
-		s.setGuestCookie(w, code)
+		s.setGuestCookie(w, r, code)
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -1192,8 +1279,15 @@ func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
 	}
 	target := filepath.Join(s.webDir, clean)
 	if info, err := os.Stat(target); err == nil && !info.IsDir() {
+		switch {
+		case strings.HasPrefix(clean, "/assets/"):
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		case clean == "/index.html" || clean == "/sw.js":
+			w.Header().Set("Cache-Control", "no-cache")
+		}
 		http.ServeFile(w, r, target)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeFile(w, r, filepath.Join(s.webDir, "index.html"))
 }

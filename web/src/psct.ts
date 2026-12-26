@@ -151,21 +151,35 @@ export interface TextSegment {
   term?: GlossaryTerm;
 }
 
-/** Splits card effect text into plain segments + interactive PSCT tooltip tokens. */
-export function tokenizePSCT(text: string, lang: Lang): TextSegment[] {
-  if (!text) return [];
-  const entries: { pat: string; term: GlossaryTerm }[] = [];
+function buildMatcher(lang: Lang): { re: RegExp; map: Map<string, GlossaryTerm> } {
+  const map = new Map<string, GlossaryTerm>();
+  const pats: string[] = [];
   for (const term of PSCT_GLOSSARY) {
-    const pats = lang === 'de' ? [...term.patternsDE, ...term.patternsEN] : [...term.patternsEN, ...term.patternsDE];
-    for (const pat of pats) {
-      entries.push({ pat, term });
+    const list = lang === 'de' ? [...term.patternsDE, ...term.patternsEN] : [...term.patternsEN, ...term.patternsDE];
+    for (const pat of list) {
+      if (!map.has(pat)) {
+        map.set(pat, term);
+        pats.push(pat);
+      }
     }
   }
   // Match longest patterns first with Unicode word boundaries so "wähle" never splits "wählen" into "wähle n"!
-  entries.sort((a, b) => b.pat.length - a.pat.length);
-
-  const escaped = entries.map((e) => e.pat.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  pats.sort((a, b) => b.length - a.length);
+  const escaped = pats.map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   const re = new RegExp(`(?<![\\p{L}\\p{N}])(${escaped.join('|')})(?![\\p{L}\\p{N}])`, 'gu');
+  return { re, map };
+}
+
+const PSCT_MATCHERS: Record<Lang, { re: RegExp; map: Map<string, GlossaryTerm> }> = {
+  de: buildMatcher('de'),
+  en: buildMatcher('en'),
+};
+
+/** Splits card effect text into plain segments + interactive PSCT tooltip tokens. */
+export function tokenizePSCT(text: string, lang: Lang): TextSegment[] {
+  if (!text) return [];
+  const { re, map } = PSCT_MATCHERS[lang];
+  re.lastIndex = 0;
 
   const out: TextSegment[] = [];
   let last = 0;
@@ -175,8 +189,8 @@ export function tokenizePSCT(text: string, lang: Lang): TextSegment[] {
     if (idx > last) {
       out.push({ text: text.slice(last, idx) });
     }
-    const hit = entries.find((e) => e.pat === matchText);
-    out.push(hit ? { text: matchText, term: hit.term } : { text: matchText });
+    const term = map.get(matchText);
+    out.push(term ? { text: matchText, term } : { text: matchText });
     last = idx + matchText.length;
   }
   if (last < text.length) {

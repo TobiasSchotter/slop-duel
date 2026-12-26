@@ -2,12 +2,15 @@ package catalog
 
 import (
 	"bufio"
+	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -73,18 +76,41 @@ type SearchResult struct {
 	Cards []CardMeta `json:"cards"`
 }
 
+type artKey struct {
+	id      uint32
+	variant string
+}
+
+type artCall struct {
+	done chan struct{}
+	path string
+	err  error
+}
+
+const (
+	artTokenBurst       = 12
+	artTokenRefillEvery = 60 * time.Millisecond // ~16.5 req/s (below YGOPRODeck 20/s limit)
+	artNegCacheTTL      = 5 * time.Minute
+	artPrewarmDelay     = 120 * time.Millisecond
+)
+
 // Catalog provides nanosecond in-memory lookup for ocgcore, FTS5 search, and cached card artwork.
 type Catalog struct {
-	db          *sql.DB
-	artDir      string
-	byID        map[uint32]*CardMeta
-	strings     map[uint32][16]string
-	sysStrings  map[uint64]string
+	db           *sql.DB
+	artDir       string
+	byID         map[uint32]*CardMeta
+	strings      map[uint32][16]string
+	sysStrings   map[uint64]string
 	counterNames map[uint16]string
+	archetypes   []string
 
-	artMu      sync.Mutex
-	artLimiter <-chan time.Time
-	httpClient *http.Client
+	artMu       sync.Mutex
+	artInFlight map[artKey]*artCall
+	artNegCache map[artKey]time.Time
+	artTokens   chan struct{}
+	done        chan struct{}
+	closeOnce   sync.Once
+	httpClient  *http.Client
 }
 
 func unpackSetcodes(packed uint64) []uint16 {
@@ -99,13 +125,20 @@ func unpackSetcodes(packed uint64) []uint16 {
 }
 
 func Open(dbPath, artDir string) (*Catalog, error) {
-	db, err := sql.Open("sqlite3", dbPath+"?mode=ro&_busy_timeout=5000")
+	db, err := sql.Open("sqlite3", dbPath+"?mode=ro&_query_only=1&_busy_timeout=5000")
 	if err != nil {
 		return nil, fmt.Errorf("open cards_i18n.db: %w", err)
 	}
-	if err := os.MkdirAll(artDir, 0o755); err != nil {
-		db.Close()
-		return nil, fmt.Errorf("mkdir artDir: %w", err)
+	for _, sub := range []string{"small", "full", "cropped"} {
+		if err := os.MkdirAll(filepath.Join(artDir, sub), 0o755); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("mkdir artDir/%s: %w", sub, err)
+		}
+	}
+
+	tokens := make(chan struct{}, artTokenBurst)
+	for i := 0; i < artTokenBurst; i++ {
+		tokens <- struct{}{}
 	}
 
 	c := &Catalog{
@@ -115,7 +148,10 @@ func Open(dbPath, artDir string) (*Catalog, error) {
 		strings:      make(map[uint32][16]string, 10000),
 		sysStrings:   make(map[uint64]string, 800),
 		counterNames: make(map[uint16]string, 128),
-		artLimiter:   time.Tick(110 * time.Millisecond), // <= 9 req/s (well below YGOPRODeck 20/s limit)
+		artInFlight:  make(map[artKey]*artCall),
+		artNegCache:  make(map[artKey]time.Time),
+		artTokens:    tokens,
+		done:         make(chan struct{}),
 		httpClient:   &http.Client{Timeout: 15 * time.Second},
 	}
 
@@ -124,6 +160,23 @@ func Open(dbPath, artDir string) (*Catalog, error) {
 		return nil, err
 	}
 	c.loadSystemStrings(filepath.Join(filepath.Dir(dbPath), "cdb-de", "strings.conf"))
+
+	go func() {
+		ticker := time.NewTicker(artTokenRefillEvery)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-c.done:
+				return
+			case <-ticker.C:
+				select {
+				case c.artTokens <- struct{}{}:
+				default:
+				}
+			}
+		}
+	}()
+
 	return c, nil
 }
 
@@ -419,6 +472,11 @@ func (c *Catalog) FindDeclarableCards(query string, opcodes []uint64, preferred 
 }
 
 func (c *Catalog) Close() error {
+	c.closeOnce.Do(func() {
+		if c.done != nil {
+			close(c.done)
+		}
+	})
 	return c.db.Close()
 }
 
@@ -435,6 +493,7 @@ func (c *Catalog) preload() error {
 	}
 	defer rows.Close()
 
+	archSet := make(map[string]struct{}, 512)
 	for rows.Next() {
 		var m CardMeta
 		var hasDE int
@@ -466,7 +525,16 @@ func (c *Catalog) preload() error {
 		m.HasDE = hasDE != 0
 		cp := m
 		c.byID[m.ID] = &cp
+		if m.Archetype != "" {
+			archSet[m.Archetype] = struct{}{}
+		}
 	}
+
+	c.archetypes = make([]string, 0, len(archSet))
+	for a := range archSet {
+		c.archetypes = append(c.archetypes, a)
+	}
+	sort.Strings(c.archetypes)
 
 	srows, err := c.db.Query(`
 		SELECT id, str0, str1, str2, str3, str4, str5, str6, str7,
@@ -606,22 +674,11 @@ func (c *Catalog) ResolveEffectString(desc uint64) string {
 }
 
 func (c *Catalog) ListArchetypes() []string {
-	rows, err := c.db.Query(`
-		SELECT DISTINCT archetype FROM cards
-		WHERE archetype != ''
-		ORDER BY archetype ASC
-	`)
-	if err != nil {
+	if len(c.archetypes) == 0 {
 		return nil
 	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var a string
-		if err := rows.Scan(&a); err == nil && a != "" {
-			out = append(out, a)
-		}
-	}
+	out := make([]string, len(c.archetypes))
+	copy(out, c.archetypes)
 	return out
 }
 
@@ -773,24 +830,93 @@ func prereleaseArtID(id uint32) uint32 {
 	}
 }
 
-// EnsureArt fetches and caches card artwork on local disk (rate-limited, zero hotlinking).
-func (c *Catalog) EnsureArt(id uint32, variant string) (string, error) {
+func normalizeArtVariant(variant string) string {
 	if variant != "small" && variant != "cropped" {
-		variant = "full"
+		return "full"
 	}
-	sub := filepath.Join(c.artDir, variant)
-	if err := os.MkdirAll(sub, 0o755); err != nil {
+	return variant
+}
+
+func (c *Catalog) artLocalPath(id uint32, variant string) string {
+	return filepath.Join(c.artDir, variant, fmt.Sprintf("%d.jpg", id))
+}
+
+func (c *Catalog) isArtNegCachedLocked(key artKey, now time.Time) bool {
+	exp, ok := c.artNegCache[key]
+	if !ok {
+		return false
+	}
+	if now.Before(exp) {
+		return true
+	}
+	delete(c.artNegCache, key)
+	return false
+}
+
+// EnsureArt fetches and caches card artwork on local disk (burst-capable rate-limited,
+// deduplicated per (id, variant), context-cancellable, zero hotlinking).
+func (c *Catalog) EnsureArt(ctx context.Context, id uint32, variant string) (string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	variant = normalizeArtVariant(variant)
+
+	// Validate card exists in catalog before touching disk or remote API (prevents cache-amplification scraping).
+	meta, ok := c.byID[id]
+	if !ok {
+		return "", fmt.Errorf("unknown card id %d", id)
+	}
+	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	localPath := filepath.Join(sub, fmt.Sprintf("%d.jpg", id))
+
+	sub := filepath.Join(c.artDir, variant)
+	localPath := c.artLocalPath(id, variant)
 	if st, err := os.Stat(localPath); err == nil && st.Size() > 500 {
 		return localPath, nil
 	}
 
+	key := artKey{id: id, variant: variant}
+	c.artMu.Lock()
+	if c.isArtNegCachedLocked(key, time.Now()) {
+		c.artMu.Unlock()
+		return "", fmt.Errorf("art not found (cached 404) for %d", id)
+	}
+	if existing, inFlight := c.artInFlight[key]; inFlight {
+		c.artMu.Unlock()
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-existing.done:
+			return existing.path, existing.err
+		}
+	}
+	call := &artCall{done: make(chan struct{})}
+	c.artInFlight[key] = call
+	c.artMu.Unlock()
+
+	var (
+		resPath string
+		resErr  error
+	)
+	defer func() {
+		call.path = resPath
+		call.err = resErr
+		c.artMu.Lock()
+		delete(c.artInFlight, key)
+		c.artMu.Unlock()
+		close(call.done)
+	}()
+
+	// Double-check local cache after becoming leader
+	if st, err := os.Stat(localPath); err == nil && st.Size() > 500 {
+		resPath = localPath
+		return resPath, nil
+	}
+
 	artID := prereleaseArtID(id)
-	meta, ok := c.byID[id]
 	var remoteURL string
-	if ok && artID == id {
+	if artID == id {
 		switch variant {
 		case "small":
 			remoteURL = meta.ImageURLSmall
@@ -811,39 +937,139 @@ func (c *Catalog) EnsureArt(id uint32, variant string) (string, error) {
 		}
 	}
 
-	c.artMu.Lock()
-	// Double-check after acquiring lock
-	if st, err := os.Stat(localPath); err == nil && st.Size() > 500 {
-		c.artMu.Unlock()
-		return localPath, nil
+	// Check ctx.Done() BEFORE consuming a token bucket slot
+	select {
+	case <-ctx.Done():
+		resErr = ctx.Err()
+		return "", resErr
+	default:
 	}
-	<-c.artLimiter
-	c.artMu.Unlock()
+	select {
+	case <-ctx.Done():
+		resErr = ctx.Err()
+		return "", resErr
+	case <-c.done:
+		resErr = errors.New("catalog closed")
+		return "", resErr
+	case <-c.artTokens:
+	}
 
-	req, err := http.NewRequest("GET", remoteURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, remoteURL, nil)
 	if err != nil {
-		return "", err
+		resErr = err
+		return "", resErr
 	}
 	req.Header.Set("User-Agent", "slop-duel-cache/0.1 (personal local cache)")
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return "", err
+		resErr = err
+		return "", resErr
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return "", fmt.Errorf("art fetch HTTP %d for %d", resp.StatusCode, id)
+
+	if resp.StatusCode == http.StatusNotFound {
+		c.artMu.Lock()
+		c.artNegCache[key] = time.Now().Add(artNegCacheTTL)
+		c.artMu.Unlock()
+		resErr = fmt.Errorf("art fetch HTTP 404 for %d", id)
+		return "", resErr
+	}
+	if resp.StatusCode != http.StatusOK {
+		resErr = fmt.Errorf("art fetch HTTP %d for %d", resp.StatusCode, id)
+		return "", resErr
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
-		return "", err
+		resErr = err
+		return "", resErr
 	}
-	tmpPath := localPath + ".tmp"
-	if err := os.WriteFile(tmpPath, data, 0o644); err != nil {
-		return "", err
+
+	tmpFile, err := os.CreateTemp(sub, fmt.Sprintf("%d-*.tmp", id))
+	if err != nil {
+		resErr = err
+		return "", resErr
+	}
+	tmpPath := tmpFile.Name()
+	if _, err := tmpFile.Write(data); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpPath)
+		resErr = err
+		return "", resErr
+	}
+	if err := tmpFile.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		resErr = err
+		return "", resErr
+	}
+	if err := os.Chmod(tmpPath, 0o644); err != nil {
+		_ = os.Remove(tmpPath)
+		resErr = err
+		return "", resErr
 	}
 	if err := os.Rename(tmpPath, localPath); err != nil {
 		_ = os.Remove(tmpPath)
-		return "", err
+		resErr = err
+		return "", resErr
 	}
-	return localPath, nil
+	resPath = localPath
+	return resPath, nil
+}
+
+// PrewarmArt warms the local disk cache for the given card IDs ("small" variant) at low priority.
+func (c *Catalog) PrewarmArt(ctx context.Context, ids []uint32) {
+	c.PrewarmArtVariant(ctx, "small", ids)
+}
+
+// PrewarmArtVariant warms the local disk cache for the given card IDs and variant at low priority,
+// skipping already-cached files without delay.
+func (c *Catalog) PrewarmArtVariant(ctx context.Context, variant string, ids []uint32) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	variant = normalizeArtVariant(variant)
+	seen := make(map[uint32]struct{}, len(ids))
+	for _, id := range ids {
+		if id == 0 {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+
+		if ctx.Err() != nil {
+			return
+		}
+		select {
+		case <-c.done:
+			return
+		default:
+		}
+		if _, ok := c.byID[id]; !ok {
+			continue
+		}
+		if st, err := os.Stat(c.artLocalPath(id, variant)); err == nil && st.Size() > 500 {
+			continue
+		}
+		c.artMu.Lock()
+		neg := c.isArtNegCachedLocked(artKey{id: id, variant: variant}, time.Now())
+		c.artMu.Unlock()
+		if neg {
+			continue
+		}
+
+		// Low-priority pacing so prewarm never crowds out interactive requests
+		timer := time.NewTimer(artPrewarmDelay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-c.done:
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+
+		_, _ = c.EnsureArt(ctx, id, variant)
+	}
 }

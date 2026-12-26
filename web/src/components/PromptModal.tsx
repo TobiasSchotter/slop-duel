@@ -472,6 +472,10 @@ export const PromptModal: React.FC<Props> = ({
   }
 
   const title = lang === 'de' ? prompt.title_de : prompt.title_en;
+  const oppLabel =
+    state.mode === 'pvp'
+      ? state.opponent_name || (lang === 'de' ? 'Gegner' : 'Opponent')
+      : 'Bot';
   const topChain = state.chain && state.chain.length > 0 ? state.chain[state.chain.length - 1] : null;
   const logs = state.recent_logs || [];
   const lastEvent = state.last_event || (logs.length > 0 ? logs[logs.length - 1] : null);
@@ -600,7 +604,7 @@ export const PromptModal: React.FC<Props> = ({
                     />
                     <div className="min-w-0 flex-1">
                       <div className="font-bold text-xs sm:text-sm text-white">
-                        {topChain.controller === 1 ? 'Bot' : lang === 'de' ? 'Du' : 'You'}:{' '}
+                        {topChain.controller === 1 ? oppLabel : lang === 'de' ? 'Du' : 'You'}:{' '}
                         <span className="text-gold">{lang === 'de' ? topChain.name_de : topChain.name_en}</span>
                       </div>
                       {topChain.effect_text && (
@@ -732,6 +736,8 @@ export const PromptModal: React.FC<Props> = ({
                       <img
                         src={cardArtUrl(c.code, 'small')}
                         alt=""
+                        loading="lazy"
+                        decoding="async"
                         className="w-12 h-16 rounded object-cover shrink-0 border border-gold/40"
                       />
                       <div className="min-w-0 flex-1 space-y-0.5">
@@ -866,7 +872,13 @@ export const PromptModal: React.FC<Props> = ({
                               </kbd>
                             )}
                             {c.code ? (
-                              <img src={cardArtUrl(c.code, 'small')} alt="" className="w-full h-full object-cover" />
+                              <img
+                                src={cardArtUrl(c.code, 'small')}
+                                alt=""
+                                loading="lazy"
+                                decoding="async"
+                                className="w-full h-full object-cover"
+                              />
                             ) : (
                               <div className="w-full h-full bg-amber-950/60 flex items-center justify-center text-[10px] text-amber-300 font-bold">
                                 SET
@@ -920,7 +932,7 @@ export const PromptModal: React.FC<Props> = ({
                 </div>
                 {renderGroup(
                   oppCards,
-                  lang === 'de' ? 'Gegnerische Karten (Bot)' : "Opponent's Cards (Bot)",
+                  lang === 'de' ? `Gegnerische Karten (${oppLabel})` : `Opponent's Cards (${oppLabel})`,
                   true,
                 )}
                 {renderGroup(ownCards, lang === 'de' ? 'Deine eigenen Karten' : 'Your Own Cards', false)}
@@ -970,7 +982,13 @@ export const PromptModal: React.FC<Props> = ({
                       >
                         <div className="aspect-[59/86] rounded overflow-hidden bg-slate-900 mb-1">
                           {c.code ? (
-                            <img src={cardArtUrl(c.code, 'small')} alt="" className="w-full h-full object-cover" />
+                            <img
+                              src={cardArtUrl(c.code, 'small')}
+                              alt=""
+                              loading="lazy"
+                              decoding="async"
+                              className="w-full h-full object-cover"
+                            />
                           ) : (
                             <div className="w-full h-full bg-amber-950/60 flex items-center justify-center text-[10px] text-amber-300 font-bold">
                               SET
@@ -996,7 +1014,7 @@ export const PromptModal: React.FC<Props> = ({
               <div className="space-y-3">
                 {renderGroup(
                   oppCards,
-                  lang === 'de' ? 'Gegnerische Karten (Bot)' : "Opponent's Cards (Bot)",
+                  lang === 'de' ? `Gegnerische Karten (${oppLabel})` : `Opponent's Cards (${oppLabel})`,
                   true,
                 )}
                 {renderGroup(ownCards, lang === 'de' ? 'Deine eigenen Karten' : 'Your Own Cards', false)}
@@ -1038,13 +1056,13 @@ export const PromptModal: React.FC<Props> = ({
                   {hasOppST && (
                     <div className="space-y-1">
                       <div className="text-[10px] font-bold uppercase text-rose-300">
-                        {lang === 'de' ? 'Gegner Zauber/Fallen' : 'Opponent S/T'}
+                        {lang === 'de' ? `${oppLabel} Zauber/Fallen` : `${oppLabel} S/T`}
                       </div>
                       <div className="grid grid-cols-5 gap-2">
                         {[4, 3, 2, 1, 0].map((seq) => (
                           <ZonePickBtn
                             key={`os-${seq}`}
-                            label={`Bot S/T ${seq + 1}`}
+                            label={`${oppLabel} S/T ${seq + 1}`}
                             hotkey={placeKeyMap.get(`1:${LOC.SZONE}:${seq}`)}
                             open={isOpen(24 + seq)}
                             picked={isPicked(1, LOC.SZONE, seq)}
@@ -1054,7 +1072,7 @@ export const PromptModal: React.FC<Props> = ({
                       </div>
                       {isOpen(29) && (
                         <ZonePickBtn
-                          label={lang === 'de' ? 'Bot Feldzauber' : 'Bot Field'}
+                          label={lang === 'de' ? `${oppLabel} Feldzauber` : `${oppLabel} Field`}
                           hotkey={placeKeyMap.get(`1:${LOC.SZONE}:5`)}
                           open={true}
                           picked={isPicked(1, LOC.SZONE, 5)}
@@ -1066,13 +1084,13 @@ export const PromptModal: React.FC<Props> = ({
                   {hasOppMZ && (
                     <div className="space-y-1">
                       <div className="text-[10px] font-bold uppercase text-rose-300">
-                        {lang === 'de' ? 'Gegner Monsterzonen' : 'Opponent Monster Zones'}
+                        {lang === 'de' ? `${oppLabel} Monsterzonen` : `${oppLabel} Monster Zones`}
                       </div>
                       <div className="grid grid-cols-5 gap-2">
                         {[4, 3, 2, 1, 0].map((seq) => (
                           <ZonePickBtn
                             key={`om-${seq}`}
-                            label={`Bot MZ ${seq + 1}`}
+                            label={`${oppLabel} MZ ${seq + 1}`}
                             hotkey={placeKeyMap.get(`1:${LOC.MZONE}:${seq}`)}
                             open={isOpen(16 + seq)}
                             picked={isPicked(1, LOC.MZONE, seq)}
@@ -1221,6 +1239,8 @@ export const PromptModal: React.FC<Props> = ({
                         <img
                           src={cardArtUrl(c.code, 'small')}
                           alt=""
+                          loading="lazy"
+                          decoding="async"
                           onClick={() => c.code && onInspect(c.code)}
                           className="w-full aspect-[59/86] object-cover rounded cursor-pointer"
                         />
@@ -1398,6 +1418,8 @@ export const PromptModal: React.FC<Props> = ({
                         <img
                           src={cardArtUrl(c.id, 'small')}
                           alt=""
+                          loading="lazy"
+                          decoding="async"
                           className="w-full aspect-[59/86] object-cover rounded mb-1"
                         />
                         <div className="text-[10px] font-semibold text-white line-clamp-2 leading-tight">

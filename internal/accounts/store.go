@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -128,10 +129,21 @@ type LeaderboardResponse struct {
 	TopDecks []DeckStat         `json:"top_decks"`
 }
 
+const sessionCacheTTL = 60 * time.Second
+
+type cachedSession struct {
+	user      User
+	expiresAt int64
+	cachedAt  time.Time
+}
+
 // Store persists user accounts, sessions, match history, and preferences in SQLite.
 type Store struct {
 	db         *sql.DB
 	bcryptCost int
+
+	sessMu    sync.RWMutex
+	sessCache map[string]cachedSession
 }
 
 // Open opens or creates the SQLite accounts database with WAL mode and schema migrations.
@@ -223,7 +235,24 @@ func Open(dbPath string) (*Store, error) {
 	return &Store{
 		db:         db,
 		bcryptCost: defaultBcryptCost,
+		sessCache:  make(map[string]cachedSession),
 	}, nil
+}
+
+func (s *Store) evictSessionHash(tokenHash string) {
+	s.sessMu.Lock()
+	delete(s.sessCache, tokenHash)
+	s.sessMu.Unlock()
+}
+
+func (s *Store) evictUserSessions(userID int64) {
+	s.sessMu.Lock()
+	for h, entry := range s.sessCache {
+		if entry.user.ID == userID {
+			delete(s.sessCache, h)
+		}
+	}
+	s.sessMu.Unlock()
 }
 
 // Close closes the underlying SQLite connection.
@@ -394,30 +423,28 @@ func (s *Store) HasUserByGoogleOrEmail(sub, email string) bool {
 	return false
 }
 
-func sanitizeBaseUsername(email, name string) string {
-	raw := ""
-	if idx := strings.IndexByte(email, '@'); idx > 0 {
-		raw = email[:idx]
-	} else {
-		raw = name
-	}
+func sanitizeBaseUsername(name string) string {
 	var b strings.Builder
-	for _, r := range raw {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '.' || r == '-' {
+	prevSep := true
+	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
 			b.WriteRune(r)
+			prevSep = false
+		} else if (r == ' ' || r == '_' || r == '.' || r == '-') && !prevSep {
+			b.WriteByte('_')
+			prevSep = true
 		}
 	}
-	out := b.String()
+	out := strings.Trim(b.String(), "_.-")
 	if len(out) > 18 {
-		out = out[:18]
+		out = strings.TrimRight(out[:18], "_.-")
 	}
-	for len(out) < 3 {
-		out += "0"
+	if len(out) >= 3 && usernameRe.MatchString(out) {
+		return out
 	}
-	if out == "000" {
-		out = "duelist"
-	}
-	return out
+	var rb [2]byte
+	_, _ = rand.Read(rb[:])
+	return "duelist_" + hex.EncodeToString(rb[:])
 }
 
 // UpsertGoogleUser looks up by google_sub, falls back to linking by email, or creates a new user.
@@ -451,6 +478,7 @@ func (s *Store) UpsertGoogleUser(sub, email, name, avatarURL string) (*User, err
 			_, _ = s.db.Exec(`UPDATE users SET email = ? WHERE id = ?`, nullStr(email), existingID)
 		}
 		_, _ = s.db.Exec(`UPDATE users SET display_name = ?, avatar_url = ? WHERE id = ?`, newDisp, newAvatar, existingID)
+		s.evictUserSessions(existingID)
 		return s.GetUserByID(existingID)
 	}
 
@@ -473,12 +501,13 @@ func (s *Store) UpsertGoogleUser(sub, email, name, avatarURL string) (*User, err
 			`, sub, newDisp, newAvatar, existingID); err != nil {
 				return nil, err
 			}
+			s.evictUserSessions(existingID)
 			return s.GetUserByID(existingID)
 		}
 	}
 
-	// 3. Create new user with a unique sanitized username
-	base := sanitizeBaseUsername(email, name)
+	// 3. Create new user with a unique privacy-preserving username (never expose raw email prefix)
+	base := sanitizeBaseUsername(name)
 	disp := sanitizeDisplayName(name, base)
 	now := time.Now().Unix()
 
@@ -541,37 +570,111 @@ func (s *Store) CreateSession(userID int64, ttl time.Duration) (string, error) {
 	return rawToken, nil
 }
 
-// GetUserBySession resolves an active session token to its User.
+// GetUserBySession resolves an active session token to its User (cached in-memory for 60s).
 func (s *Store) GetUserBySession(rawToken string) (*User, error) {
 	rawToken = strings.TrimSpace(rawToken)
 	if rawToken == "" {
 		return nil, ErrSessionNotFound
 	}
 	tokenHash := sha256Hex(rawToken)
-	now := time.Now().Unix()
+	nowTime := time.Now()
+	now := nowTime.Unix()
 
-	row := s.db.QueryRow(`
-		SELECT u.id, u.username, u.display_name, u.email, u.avatar_url, u.google_sub, u.elo, u.created_at
+	s.sessMu.RLock()
+	if entry, ok := s.sessCache[tokenHash]; ok {
+		if nowTime.Sub(entry.cachedAt) < sessionCacheTTL && entry.expiresAt > now {
+			u := entry.user
+			s.sessMu.RUnlock()
+			return &u, nil
+		}
+	}
+	s.sessMu.RUnlock()
+
+	var u User
+	var email, googleSub sql.NullString
+	var expiresAt int64
+	err := s.db.QueryRow(`
+		SELECT u.id, u.username, u.display_name, u.email, u.avatar_url, u.google_sub, u.elo, u.created_at, s.expires_at
 		FROM sessions s
 		JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = ? AND s.expires_at > ?
 		LIMIT 1
-	`, tokenHash, now)
-	u, err := scanUser(row)
+	`, tokenHash, now).Scan(
+		&u.ID, &u.Username, &u.DisplayName, &email, &u.AvatarURL, &googleSub, &u.Elo, &u.CreatedAt, &expiresAt,
+	)
 	if errors.Is(err, sql.ErrNoRows) {
+		s.evictSessionHash(tokenHash)
 		return nil, ErrSessionNotFound
 	}
-	return u, err
+	if err != nil {
+		return nil, err
+	}
+	if email.Valid {
+		u.Email = email.String
+	}
+	u.HasGoogle = googleSub.Valid && googleSub.String != ""
+
+	s.sessMu.Lock()
+	if len(s.sessCache) > 2048 {
+		for h, entry := range s.sessCache {
+			if nowTime.Sub(entry.cachedAt) >= sessionCacheTTL || entry.expiresAt <= now {
+				delete(s.sessCache, h)
+			}
+		}
+	}
+	s.sessCache[tokenHash] = cachedSession{
+		user:      u,
+		expiresAt: expiresAt,
+		cachedAt:  nowTime,
+	}
+	s.sessMu.Unlock()
+
+	return &u, nil
 }
 
-// DeleteSession revokes a session token.
+// DeleteSession revokes a session token and evicts it from the in-memory session cache.
 func (s *Store) DeleteSession(rawToken string) error {
 	rawToken = strings.TrimSpace(rawToken)
 	if rawToken == "" {
 		return nil
 	}
-	_, err := s.db.Exec(`DELETE FROM sessions WHERE token_hash = ?`, sha256Hex(rawToken))
+	tokenHash := sha256Hex(rawToken)
+	_, err := s.db.Exec(`DELETE FROM sessions WHERE token_hash = ?`, tokenHash)
+	s.evictSessionHash(tokenHash)
 	return err
+}
+
+// DeleteUser permanently deletes a user account and cascades sessions, matches, and preferences (GDPR Art. 17).
+func (s *Store) DeleteUser(userID int64) error {
+	if userID <= 0 {
+		return ErrUserNotFound
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = tx.Rollback()
+		}
+	}()
+	if _, err = tx.Exec(`UPDATE matches SET opponent_user_id = NULL WHERE opponent_user_id = ?`, userID); err != nil {
+		return err
+	}
+	var res sql.Result
+	res, err = tx.Exec(`DELETE FROM users WHERE id = ?`, userID)
+	if err != nil {
+		return err
+	}
+	if n, rerr := res.RowsAffected(); rerr == nil && n == 0 {
+		_ = tx.Rollback()
+		return ErrUserNotFound
+	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	s.evictUserSessions(userID)
+	return nil
 }
 
 // RecordMatch persists a completed Bot or PvP match record for a user.
@@ -662,6 +765,8 @@ func (s *Store) ApplyPvPElo(winnerUserID, loserUserID int64, isDraw bool) (delta
 	if err = tx.Commit(); err != nil {
 		return 0, 0, err
 	}
+	s.evictUserSessions(winnerUserID)
+	s.evictUserSessions(loserUserID)
 	return deltaWinner, deltaLoser, nil
 }
 

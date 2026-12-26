@@ -2,6 +2,7 @@ package accounts
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -94,31 +95,40 @@ func TestGoogleUpsertAndEmailLink(t *testing.T) {
 		t.Fatalf("expected HasUserByGoogleOrEmail=false initially")
 	}
 
-	// First login creates account
-	g1, err := st.UpsertGoogleUser("sub-1", "seto@kaibacorp.com", "Seto Kaiba", "https://img/kaiba1.png")
+	// First login creates account using sanitized name (never raw email prefix)
+	g1, err := st.UpsertGoogleUser("sub-1", "private.mail@kaibacorp.com", "Seto Kaiba", "https://img/kaiba1.png")
 	if err != nil {
 		t.Fatalf("UpsertGoogleUser create: %v", err)
 	}
-	if !g1.HasGoogle || g1.Email != "seto@kaibacorp.com" || g1.Username != "seto" || g1.AvatarURL != "https://img/kaiba1.png" {
+	if !g1.HasGoogle || g1.Email != "private.mail@kaibacorp.com" || g1.Username != "seto_kaiba" || g1.AvatarURL != "https://img/kaiba1.png" {
 		t.Fatalf("unexpected google user: %+v", g1)
 	}
-	if !st.HasUserByGoogleOrEmail("sub-1", "") || !st.HasUserByGoogleOrEmail("", "SETO@KAIBACORP.COM") {
+	if !st.HasUserByGoogleOrEmail("sub-1", "") || !st.HasUserByGoogleOrEmail("", "PRIVATE.MAIL@KAIBACORP.COM") {
 		t.Fatalf("expected HasUserByGoogleOrEmail=true by sub and email")
 	}
 
 	// Re-login updates avatar and keeps same ID
-	g1Again, err := st.UpsertGoogleUser("sub-1", "seto@kaibacorp.com", "Seto Kaiba", "https://img/kaiba2.png")
+	g1Again, err := st.UpsertGoogleUser("sub-1", "private.mail@kaibacorp.com", "Seto Kaiba", "https://img/kaiba2.png")
 	if err != nil || g1Again.ID != g1.ID || g1Again.AvatarURL != "https://img/kaiba2.png" {
 		t.Fatalf("UpsertGoogleUser relogin: %+v err=%v", g1Again, err)
 	}
 
-	// Username collision handled cleanly ("seto" already taken -> "seto2")
-	g2, err := st.UpsertGoogleUser("sub-2", "seto@other.example", "Another Seto", "")
+	// Username collision handled cleanly ("seto_kaiba" already taken -> "seto_kaiba2")
+	g2, err := st.UpsertGoogleUser("sub-2", "other@example.com", "Seto Kaiba", "")
 	if err != nil {
 		t.Fatalf("UpsertGoogleUser collision: %v", err)
 	}
-	if g2.ID == g1.ID || g2.Username != "seto2" {
-		t.Fatalf("expected unique username seto2, got %+v", g2)
+	if g2.ID == g1.ID || g2.Username != "seto_kaiba2" {
+		t.Fatalf("expected unique username seto_kaiba2, got %+v", g2)
+	}
+
+	// Missing/non-ASCII name falls back to random "duelist_xxxx" instead of exposing email prefix
+	g3, err := st.UpsertGoogleUser("sub-3", "secretprefix@example.com", "", "")
+	if err != nil {
+		t.Fatalf("UpsertGoogleUser fallback: %v", err)
+	}
+	if !strings.HasPrefix(g3.Username, "duelist_") || strings.Contains(g3.Username, "secret") {
+		t.Fatalf("expected privacy fallback duelist_xxxx, got %+v", g3)
 	}
 
 	// Fallback link by email onto an existing user without google_sub
@@ -242,5 +252,99 @@ func TestStatsStreaksEloLeaderboardAndFavorites(t *testing.T) {
 	favs, err = st.GetFavorites(u1.ID)
 	if err != nil || len(favs) != 2 || favs[0] != "deck-a" || favs[1] != "deck-b" {
 		t.Fatalf("unexpected saved favorites: %+v err=%v", favs, err)
+	}
+}
+
+func TestDeleteUserAndSessionCacheEviction(t *testing.T) {
+	st := openTestStore(t)
+
+	u1, err := st.RegisterLocal("gdpr_user", "GDPR User", "secret123")
+	if err != nil {
+		t.Fatalf("RegisterLocal u1: %v", err)
+	}
+	u2, err := st.RegisterLocal("opponent_user", "Opponent", "secret123")
+	if err != nil {
+		t.Fatalf("RegisterLocal u2: %v", err)
+	}
+
+	tok1, err := st.CreateSession(u1.ID, time.Hour)
+	if err != nil {
+		t.Fatalf("CreateSession u1: %v", err)
+	}
+	tok2, err := st.CreateSession(u2.ID, time.Hour)
+	if err != nil {
+		t.Fatalf("CreateSession u2: %v", err)
+	}
+
+	// Populate in-memory session cache for both users
+	got1, err := st.GetUserBySession(tok1)
+	if err != nil || got1.Elo != 1000 {
+		t.Fatalf("GetUserBySession u1: u=%+v err=%v", got1, err)
+	}
+	got2, err := st.GetUserBySession(tok2)
+	if err != nil || got2.Elo != 1000 {
+		t.Fatalf("GetUserBySession u2: u=%+v err=%v", got2, err)
+	}
+	// Verify cache entry exists
+	st.sessMu.RLock()
+	_, cached := st.sessCache[sha256Hex(tok1)]
+	st.sessMu.RUnlock()
+	if !cached {
+		t.Fatalf("expected session to be cached in memory")
+	}
+
+	// ApplyPvPElo must evict cached sessions so fresh Elo is visible immediately
+	if _, _, err := st.ApplyPvPElo(u1.ID, u2.ID, false); err != nil {
+		t.Fatalf("ApplyPvPElo: %v", err)
+	}
+	got1AfterElo, err := st.GetUserBySession(tok1)
+	if err != nil || got1AfterElo.Elo != 1012 {
+		t.Fatalf("expected updated Elo 1012 after cache eviction, got %+v err=%v", got1AfterElo, err)
+	}
+	got2AfterElo, err := st.GetUserBySession(tok2)
+	if err != nil || got2AfterElo.Elo != 988 {
+		t.Fatalf("expected updated Elo 988 after cache eviction, got %+v err=%v", got2AfterElo, err)
+	}
+
+	// Seed matches & favorites for u1, plus an opponent match referencing u1
+	_, _ = st.RecordMatch(MatchRecord{
+		UserID: u1.ID, Mode: "pvp", OpponentName: "Opponent", OpponentUserID: u2.ID,
+		MyDeckID: "deck-a", MyDeckName: "Blue-Eyes", Result: "win", Turns: 5,
+	})
+	_, _ = st.RecordMatch(MatchRecord{
+		UserID: u2.ID, Mode: "pvp", OpponentName: "GDPR User", OpponentUserID: u1.ID,
+		MyDeckID: "deck-b", MyDeckName: "Dark Magician", Result: "loss", Turns: 5,
+	})
+	if err := st.SetFavorites(u1.ID, []string{"deck-a"}); err != nil {
+		t.Fatalf("SetFavorites: %v", err)
+	}
+
+	// DeleteUser must cascade sessions, matches, user_prefs AND evict session cache immediately
+	if err := st.DeleteUser(u1.ID); err != nil {
+		t.Fatalf("DeleteUser: %v", err)
+	}
+	if _, err := st.GetUserBySession(tok1); err != ErrSessionNotFound {
+		t.Fatalf("expected ErrSessionNotFound after DeleteUser (cache must be evicted), got %v", err)
+	}
+	if _, err := st.GetUserByID(u1.ID); err != ErrUserNotFound {
+		t.Fatalf("expected ErrUserNotFound after DeleteUser, got %v", err)
+	}
+	if hist, err := st.GetHistory(u1.ID, 10); err != nil || len(hist) != 0 {
+		t.Fatalf("expected 0 cascaded matches for deleted user, got %d err=%v", len(hist), err)
+	}
+	if favs, err := st.GetFavorites(u1.ID); err != nil || len(favs) != 0 {
+		t.Fatalf("expected 0 cascaded favorites for deleted user, got %+v err=%v", favs, err)
+	}
+	// Deleting non-existent user returns ErrUserNotFound
+	if err := st.DeleteUser(u1.ID); err != ErrUserNotFound {
+		t.Fatalf("expected ErrUserNotFound on second DeleteUser, got %v", err)
+	}
+	// u2's session and match remain intact (with opponent_user_id cleared)
+	if u2Check, err := st.GetUserBySession(tok2); err != nil || u2Check.ID != u2.ID {
+		t.Fatalf("expected u2 session to remain valid, got %+v err=%v", u2Check, err)
+	}
+	u2Hist, err := st.GetHistory(u2.ID, 10)
+	if err != nil || len(u2Hist) != 1 || u2Hist[0].OpponentUserID != 0 {
+		t.Fatalf("expected u2 match preserved with cleared opponent_user_id, got %+v err=%v", u2Hist, err)
 	}
 }

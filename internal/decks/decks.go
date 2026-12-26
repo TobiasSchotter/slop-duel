@@ -43,14 +43,14 @@ func buildList(parts ...[]uint32) []uint32 {
 	return out
 }
 
-// CuratedDecks returns the 22 pre-built Starter, Iconic, and Competitive Meta decks.
+// CuratedDecks returns the 20 curated decks (4 Starter, 5 Iconic, 11 Meta).
 func CuratedDecks() []Deck {
 	return []Deck{
 		// ==================== ANFÄNGER / STARTER ====================
 		{
 			ID:          "starter-classic",
-			NameDE:      "Klassisches Drachen-Starter",
-			NameEN:      "Classic Dragon Starter",
+			NameDE:      "Klassik-Starter",
+			NameEN:      "Classic Starter",
 			Category:    "starter",
 			Difficulty:  "anfänger",
 			DescDE:      "Perfekt zum Wiedereinstieg: Starke Stufe-4-Monster, Tributbeschwörungen und klassische Zauber & Fallen ohne Extra-Deck-Komplexität.",
@@ -78,8 +78,8 @@ func CuratedDecks() []Deck {
 		},
 		{
 			ID:          "starter-synchro",
-			NameDE:      "Synchro-Training (Sternenstaub)",
-			NameEN:      "Synchro Training (Stardust)",
+			NameDE:      "Synchro-Starter",
+			NameEN:      "Synchro Starter",
 			Category:    "starter",
 			Difficulty:  "anfänger",
 			DescDE:      "Lerne Empfänger (Tuner) + Nicht-Empfänger zu kombinieren, um mächtige Synchro-Monster wie Sternenstaubdrache zu beschwören.",
@@ -88,7 +88,7 @@ func CuratedDecks() []Deck {
 			Main: buildList(
 				repeat(3, 63977008), // Junk Synchron
 				repeat(3, 53855409), // Doppelwarrior
-				repeat(3, 20932152), // Quickdraw Synchron
+				repeat(3, 11069680), // Junk Converter
 				repeat(3, 25259669), // Goblindbergh
 				repeat(3, 43096270), // Alexandrite Dragon
 				repeat(2, 97268402), // Effect Veiler
@@ -112,8 +112,8 @@ func CuratedDecks() []Deck {
 		},
 		{
 			ID:          "starter-xyz",
-			NameDE:      "Xyz-Training (Rang 4 Utopia)",
-			NameEN:      "Xyz Training (Rank 4 Utopia)",
+			NameDE:      "Xyz-Starter",
+			NameEN:      "Xyz Starter",
 			Category:    "starter",
 			Difficulty:  "anfänger",
 			DescDE:      "Lege zwei Stufe-4-Monster übereinander, um Nummer 39: Utopia, Castel und Bagooska per Xyz-Beschwörung zu rufen.",
@@ -147,8 +147,8 @@ func CuratedDecks() []Deck {
 		},
 		{
 			ID:          "starter-link",
-			NameDE:      "Link-Training (Cyberse Talker)",
-			NameEN:      "Link Training (Cyberse Talker)",
+			NameDE:      "Link-Starter",
+			NameEN:      "Link Starter",
 			Category:    "starter",
 			Difficulty:  "normal",
 			DescDE:      "Lerne Extra-Monsterzonen, Link-Pfeile und Link-Climbing bis zu Dekodier-Sprecher und Zugangscode-Sprecher.",
@@ -187,8 +187,8 @@ func CuratedDecks() []Deck {
 		// ==================== KULT & FAN-FAVORITEN ====================
 		{
 			ID:          "iconic-blue-eyes",
-			NameDE:      "Blauäugiger weißer Drache",
-			NameEN:      "Blue-Eyes White Dragon",
+			NameDE:      "Blauäugig Klassik",
+			NameEN:      "Blue-Eyes Classic",
 			Category:    "iconic",
 			Difficulty:  "normal",
 			DescDE:      "Seto Kaibas legendäres Drachen-Deck: Alternativer Drache, Weiser, Weißer Stein, Chaos-MAX-Ritual und Geisterdrache-Synchros.",
@@ -229,8 +229,8 @@ func CuratedDecks() []Deck {
 			NameEN:      "Dark Magician",
 			Category:    "iconic",
 			Difficulty:  "normal",
-			DescDE:      "Yugis Signatur-Deck: Dunkler Magischer Kreis, Ewige Seele, Seelen der Magier, Illusion des Chaos und Die Dunklen Magier.",
-			DescEN:      "Yugi's signature Spellcaster control deck: Dark Magical Circle, Eternal Soul, Magicians' Souls, Illusion of Chaos, and The Dark Magicians.",
+			DescDE:      "Yugis Signatur-Deck: Dunkler Magischer Kreis, Ewige Seele, Seelen der Magier, Timaeus der vereinte Drache, Die Dunklen Magier & Rotäugiger dunkler Dragoner.",
+			DescEN:      "Yugi's signature Spellcaster control deck: Dark Magical Circle, Eternal Soul, Magicians' Souls, Timaeus the United Dragon, The Dark Magicians & Red-Eyes Dark Dragoon.",
 			CoverCardID: 46986414,
 			Main: buildList(
 				repeat(3, 46986414), // Dark Magician
@@ -243,7 +243,7 @@ func CuratedDecks() []Deck {
 				repeat(3, 47222536), // Dark Magical Circle
 				repeat(3, 23020408), // Soul Servant
 				repeat(2, 95477924), // Magician's Salvation
-				repeat(2, 24094653), // Polymerization
+				repeat(2, 3078380),  // Timaeus the United Dragon
 				repeat(2, 24224830), // Called by the Grave
 				repeat(1, 83764718), // Monster Reborn
 				repeat(1, 18144506), // Harpie's Feather Duster
@@ -261,43 +261,9 @@ func CuratedDecks() []Deck {
 			),
 		},
 		{
-			ID:          "iconic-toon",
-			NameDE:      "Toon-Welt (Pegasus)",
-			NameEN:      "Toon World (Pegasus)",
-			Category:    "iconic",
-			Difficulty:  "anfänger",
-			DescDE:      "Maximillion Pegasus' Kult-Deck: Beschütze deine Toons mit Toon-Königreich, stiehl Gegner-Monster mit Comichand und greife direkt an!",
-			DescEN:      "Maximillion Pegasus's fan-favorite deck: protect Toons with Toon Kingdom, steal monsters with Comic Hand, and attack directly!",
-			CoverCardID: 21296502,
-			Main: buildList(
-				repeat(3, 28711704), // Toon Black Luster Soldier
-				repeat(3, 21296502), // Toon Dark Magician
-				repeat(3, 64116319), // Toon Harpie Lady
-				repeat(3, 65458948), // Toon Mermaid
-				repeat(3, 66574418), // The Black Stone of Legend
-				repeat(2, 14558127), // Ash Blossom
-				repeat(3, 43175858), // Toon Kingdom
-				repeat(3, 89997728), // Toon Table of Contents
-				repeat(3, 91500017), // Toon Bookmark
-				repeat(3, 27699122), // Toon Page-Flip
-				repeat(3, 33453260), // Comic Hand
-				repeat(2, 49238328), // Pot of Extravagance
-				repeat(3, 53094821), // Toon Terror
-				repeat(3, 5832914),  // Toon Briefcase
-			),
-			Extra: buildList(
-				repeat(2, 41999284), // Linkuriboh
-				repeat(2, 2857636),  // Knightmare Phoenix
-				repeat(2, 38342335), // Knightmare Unicorn
-				repeat(2, 84013237), // Utopia
-				repeat(2, 90590303), // Bagooska
-				repeat(2, 44405066), // Red-Eyes Flare Metal Dragon
-			),
-		},
-		{
 			ID:          "iconic-cyber-dragon",
-			NameDE:      "Cyber Drache (OTK)",
-			NameEN:      "Cyber Dragon (OTK)",
+			NameDE:      "Cyber Drache",
+			NameEN:      "Cyber Dragon",
 			Category:    "iconic",
 			Difficulty:  "normal",
 			DescDE:      "Explosive Maschinen-Fusionen & Xyz: Cyber Drache Unendlichkeit zur Kontrolle und Chimeratech-Amoklaufdrache für schnelle OTKs.",
@@ -333,8 +299,8 @@ func CuratedDecks() []Deck {
 		},
 		{
 			ID:          "iconic-hero",
-			NameDE:      "Elementar- & Maskierter HELD",
-			NameEN:      "Elemental & Masked HERO",
+			NameDE:      "Elementar-HELD",
+			NameEN:      "Elemental HERO",
 			Category:    "iconic",
 			Difficulty:  "fortgeschritten",
 			DescDE:      "Jadens Helden-Kombo-Deck: Stratos, Schattennebel, Faris, Maskenwechsel für Dunkles Gesetz und Sonnenaufgang.",
@@ -369,12 +335,12 @@ func CuratedDecks() []Deck {
 		},
 		{
 			ID:          "iconic-red-eyes",
-			NameDE:      "Rotäugiger schwarzer Drache",
-			NameEN:      "Red-Eyes Black Dragon",
+			NameDE:      "Rotäugiger Drache",
+			NameEN:      "Red-Eyes Dragon",
 			Category:    "iconic",
 			Difficulty:  "normal",
-			DescDE:      "Joeys Kult-Drachen: Rotäugige Fusion, Finsterer Metalldrache, Rotäugiger Hiebdrache und Flare-Metalldrache (Burn-Schaden!).",
-			DescEN:      "Joey's iconic dragons: Red-Eyes Fusion, Darkness Metal Dragon, Slash Dragon, and Flare Metal Dragon burn pressure.",
+			DescDE:      "Joeys Kult-Drachen: Rotäugige Fusion, Rotäugiger dunkler Dragoner, Finsterer Metalldrache, Flare-Metalldrache (Burn-Schaden!) & Nummer 11: Großes Auge.",
+			DescEN:      "Joey's iconic dragons: Red-Eyes Fusion, Red-Eyes Dark Dragoon, Darkness Metal Dragon, Flare Metal Dragon burn pressure & Number 11: Big Eye.",
 			CoverCardID: 74677422,
 			Main: buildList(
 				repeat(3, 74677422), // Red-Eyes Black Dragon
@@ -395,50 +361,19 @@ func CuratedDecks() []Deck {
 				repeat(2, 10045474), // Infinite Impermanence
 			),
 			Extra: buildList(
-				repeat(2, 21140872), // Red-Eyes Slash Dragon
+				repeat(2, 80117527), // Number 11: Big Eye
+				repeat(2, 24361622), // Hieratic Seal of the Heavenly Spheres
 				repeat(2, 44405066), // Red-Eyes Flare Metal Dragon
 				repeat(2, 37818794), // Red-Eyes Dark Dragoon
 				repeat(2, 41999284), // Linkuriboh
 			),
 		},
-		{
-			ID:          "iconic-exodia",
-			NameDE:      "Exodia die Verbotene (Draw)",
-			NameEN:      "Exodia the Forbidden One",
-			Category:    "iconic",
-			Difficulty:  "normal",
-			DescDE:      "Sammle alle 5 Teile von Exodia auf deiner Hand für den sofortigen Sieg — mit Königlicher Magischer Bibliothek, Bambusschwert & Stall-Karten!",
-			DescEN:      "Draw all 5 pieces of Exodia for an instant win using Royal Magical Library, Bamboo Swords, and battle stall cards!",
-			CoverCardID: 33396948,
-			Main: buildList(
-				repeat(1, 33396948), // Exodia Head
-				repeat(1, 70903634), // Right Arm
-				repeat(1, 7902349),  // Left Arm
-				repeat(1, 8124921),  // Right Leg
-				repeat(1, 44519536), // Left Leg
-				repeat(3, 70791313), // Royal Magical Library
-				repeat(3, 19665973), // Battle Fader
-				repeat(3, 18964575), // Swift Scarecrow
-				repeat(3, 70368879), // Upstart Goblin
-				repeat(1, 33782437), // One Day of Peace
-				repeat(3, 74029853), // Golden Bamboo Sword
-				repeat(2, 41587307), // Broken Bamboo Sword
-				repeat(3, 42199039), // Cursed Bamboo Sword
-				repeat(3, 93946239), // Into the Void
-				repeat(3, 98645731), // Pot of Duality
-				repeat(3, 89997728), // Toon Table of Contents
-				repeat(1, 15259703), // Toon World
-				repeat(2, 12607053), // Waboku
-				repeat(2, 36361633), // Threatening Roar
-			),
-			Extra: []uint32{},
-		},
 
 		// ==================== COMPETITIVE META ====================
 		{
 			ID:          "meta-toon-ycs2026",
-			NameDE:      "Toon Meta (Giuseppe Mincione)",
-			NameEN:      "Toon Meta (Giuseppe Mincione)",
+			NameDE:      "Toon Meta",
+			NameEN:      "Toon Meta",
 			Category:    "meta",
 			Difficulty:  "profi",
 			DescDE:      "Aktuelle Turnierliste von Giuseppe Mincione: Perfekte Toon-Welt, Lustiges finsteres Kaninchen, Animimikatze, Regenbogenbrücke Bifröst, Blauäugiger ultimativer Toon-Drache, Unterweltlerschmied & Dominus-Impuls.",
@@ -496,8 +431,8 @@ func CuratedDecks() []Deck {
 		},
 		{
 			ID:          "meta-angelechy-2026",
-			NameDE:      "Engelechy Meta (Schach-Synchro)",
-			NameEN:      "Angelechy Meta (Chess Synchro)",
+			NameDE:      "Engelechy Schach",
+			NameEN:      "Angelechy Chess",
 			Category:    "meta",
 			Difficulty:  "profi",
 			DescDE:      "Aktuelle 2026er Schach-Synchro-Turnierliste: Beschwört Engelechy-Synchros direkt aus dem Extra Deck & legt sie als Permanente Zauber in die S/T-Zone (Eröffnung auf e4, Bastion, Shatranga, Schlossvogt, Dominus-Fallen).",
@@ -547,8 +482,8 @@ func CuratedDecks() []Deck {
 		},
 		{
 			ID:          "meta-elfnote-ars-magna",
-			NameDE:      "Elfnote Ars Magna (Julián Jiménez)",
-			NameEN:      "Elfnote Ars Magna (Julián Jiménez)",
+			NameDE:      "Elfnote Ars Magna",
+			NameEN:      "Elfnote Ars Magna",
 			Category:    "meta",
 			Difficulty:  "profi",
 			DescDE:      "Turnierliste von Julián Jiménez: Kombiniert die Elfnote-Synchro-Engine (Lucina, Regina, Seraphim Strelitzia) mit Medius der Reine, Machtpatron & Ars Magna.",
@@ -608,8 +543,8 @@ func CuratedDecks() []Deck {
 		},
 		{
 			ID:          "meta-blue-eyes-2026",
-			NameDE:      "Blauäugig Meta (Crimson Dragon / Sifr)",
-			NameEN:      "Blue-Eyes Meta (Crimson Dragon / Sifr)",
+			NameDE:      "Blauäugig Meta",
+			NameEN:      "Blue-Eyes Meta",
 			Category:    "meta",
 			Difficulty:  "profi",
 			DescDE:      "Aktuelle Turnier-Komboliste (JugiW): Maid mit den blauen Augen, Wünsche für die Augen des Blauen, Geist mit den blauen Augen & Blauäugiger ultimativer Geisterdrache + Karmesinroter Drache.",
@@ -667,8 +602,8 @@ func CuratedDecks() []Deck {
 		},
 		{
 			ID:          "meta-branded-dracotail",
-			NameDE:      "Dracotail Markiert (YCS Dortmund 2026)",
-			NameEN:      "Branded Dracotail (YCS Dortmund 2026)",
+			NameDE:      "Dracotail Markiert",
+			NameEN:      "Branded Dracotail",
 			Category:    "meta",
 			Difficulty:  "profi",
 			DescDE:      "Tier-1-Turnierdeck der 300. YCS Dortmund 2026: Kombiniert die Dracotail-Fusionsengine (Faimena, Lukias, Arthalion) mit Markierte Fusion & Mulcharmy Fuwalos.",
@@ -712,8 +647,8 @@ func CuratedDecks() []Deck {
 		},
 		{
 			ID:          "meta-maliss-ignister",
-			NameDE:      "Maliss @Ignister (Cyberse Link Meta)",
-			NameEN:      "Maliss @Ignister (Cyberse Link Meta)",
+			NameDE:      "Maliss @Ignister",
+			NameEN:      "Maliss @Ignister",
 			Category:    "meta",
 			Difficulty:  "profi",
 			DescDE:      "Tier-1 Cyberse-Link-Deck (YCS Meta): Verbanne Maliss-Monster für Gratis-Spezialbeschwörungen, ziehe Karten und baue Boards mit White Binder, Hearts Crypter & Dominus Impulse.",
@@ -763,8 +698,8 @@ func CuratedDecks() []Deck {
 		},
 		{
 			ID:          "meta-ryzeal-fiendsmith",
-			NameDE:      "Ryzeal Fiendsmith (Rang-4 Xyz Meta)",
-			NameEN:      "Ryzeal Fiendsmith (Rank 4 Xyz Meta)",
+			NameDE:      "Ryzeal Fiendsmith",
+			NameEN:      "Ryzeal Fiendsmith",
 			Category:    "meta",
 			Difficulty:  "profi",
 			DescDE:      "Tier-1 Rang-4-Xyz-Deck: Explodiere mit Ice/Ext/Sword Ryzeal in Ryzeal Detonator + Duo Drive & Fiendsmith-Engine für maximale Disruption.",
@@ -796,7 +731,7 @@ func CuratedDecks() []Deck {
 				repeat(2, 34909328), // Ryzeal Detonator
 				repeat(2, 7511613),  // Ryzeal Duo Drive
 				repeat(1, 90590303), // Number 41: Bagooska
-				repeat(1, 21044178), // Abyss Dweller
+				repeat(1, 2061963),  // Number 104: Masquerade
 				repeat(1, 66011101), // Number 60: Dugares
 				repeat(1, 6983839),  // Tornado Dragon
 				repeat(1, 46772449), // Evilswarm Exciton Knight
@@ -810,8 +745,8 @@ func CuratedDecks() []Deck {
 		},
 		{
 			ID:          "meta-sky-striker",
-			NameDE:      "Himmelsjäger (Sky Striker)",
-			NameEN:      "Sky Striker Control",
+			NameDE:      "Himmelsjäger",
+			NameEN:      "Sky Striker",
 			Category:    "meta",
 			Difficulty:  "fortgeschritten",
 			DescDE:      "Modernes Zauber-Kontrolldeck: Halte deine Main-Monsterzone frei, lade 3+ Zauber in den Friedhof und dominiere mit Mobilisieren – Angriff! & Witwenanker.",
@@ -849,7 +784,7 @@ func CuratedDecks() []Deck {
 		},
 		{
 			ID:          "meta-swordsoul",
-			NameDE:      "Schwertseele Tenyi (Swordsoul)",
+			NameDE:      "Schwertseele Tenyi",
 			NameEN:      "Swordsoul Tenyi",
 			Category:    "meta",
 			Difficulty:  "fortgeschritten",
@@ -884,44 +819,9 @@ func CuratedDecks() []Deck {
 			),
 		},
 		{
-			ID:          "meta-branded",
-			NameDE:      "Markiert / Despia (Branded)",
-			NameEN:      "Branded Despia",
-			Category:    "meta",
-			Difficulty:  "profi",
-			DescDE:      "Modernes Fusions-Meta-Deck: Markierte Fusion direkt aus dem Deck in Spiegeljade den Eisklingendrachen & Wächter-Schimäre.",
-			DescEN:      "Modern Fusion meta staple: Branded Fusion straight from Deck into Mirrorjade the Iceblade Dragon & Guardian Chimera.",
-			CoverCardID: 44146295,
-			Main: buildList(
-				repeat(3, 68468459), // Fallen of Albaz
-				repeat(3, 62962630), // Aluber
-				repeat(3, 36577931), // Despian Tragedy
-				repeat(2, 45484331), // Springans Kitt
-				repeat(2, 95515789), // Blazing Cartesia
-				repeat(3, 14558127), // Ash Blossom
-				repeat(3, 97268402), // Effect Veiler
-				repeat(3, 44362883), // Branded Fusion
-				repeat(3, 36637374), // Branded Opening
-				repeat(2, 82738008), // Branded in Red
-				repeat(2, 24094653), // Polymerization
-				repeat(1, 81439173), // Foolish Burial
-				repeat(2, 24224830), // Called by the Grave
-				repeat(2, 14087893), // Book of Moon
-				repeat(3, 10045474), // Infinite Impermanence
-				repeat(3, 41420027), // Solemn Judgment
-			),
-			Extra: buildList(
-				repeat(2, 44146295), // Mirrorjade
-				repeat(2, 70534340), // Lubellion
-				repeat(2, 87746184), // Albion
-				repeat(2, 6855503),  // Masquerade
-				repeat(2, 11321089), // Guardian Chimera
-			),
-		},
-		{
 			ID:          "meta-labrynth",
-			NameDE:      "Labrynth (Fallen-Kontrolle)",
-			NameEN:      "Labrynth Trap Control",
+			NameDE:      "Labrynth",
+			NameEN:      "Labrynth",
 			Category:    "meta",
 			Difficulty:  "fortgeschritten",
 			DescDE:      "Modernes Fallen-Kontrolldeck: Setze normale Fallen direkt aus dem Deck mit Lady Labrynth & Willkommen-Labrynth.",
@@ -945,21 +845,27 @@ func CuratedDecks() []Deck {
 				repeat(3, 41420027), // Solemn Judgment
 			),
 			Extra: buildList(
-				repeat(2, 2857636),  // Knightmare Phoenix
-				repeat(2, 38342335), // Knightmare Unicorn
-				repeat(2, 90590303), // Bagooska
-				repeat(2, 84013237), // Utopia
+				repeat(3, 80532587), // Elder Entity N'tss
+				repeat(2, 11765832), // Garura, Wings of Resonant Life
+				repeat(1, 93125329), // Golden Cloud Beast - Malong
+				repeat(1, 9940036),  // Mereologic Aggregator
+				repeat(2, 22850702), // Chaos Angel
+				repeat(2, 71607202), // Muckraker From the Underworld
+				repeat(1, 29301450), // S:P Little Knight
+				repeat(1, 93039339), // Super Starslayer TY-PHON - Sky Crisis
+				repeat(1, 90590303), // Number 41: Bagooska
+				repeat(1, 2857636),  // Knightmare Phoenix
 			),
 		},
 		{
 			ID:          "meta-tenpai",
-			NameDE:      "Tenpai-Drache (Battle-OTK)",
-			NameEN:      "Tenpai Dragon (Synchro OTK)",
+			NameDE:      "Tenpai-Drache",
+			NameEN:      "Tenpai Dragon",
 			Category:    "meta",
 			Difficulty:  "profi",
 			DescDE:      "Explosives modernes Going-Second-Synchro-Deck: Beschwöre während der Battle Phase in Bident- & Transzendenter Dragion für 30.000+ Schaden!",
 			DescEN:      "Explosive modern going-second Synchro deck: Synchro Summon mid-Battle Phase into Bident & Transcendent Dragion for massive OTK damage!",
-			CoverCardID: 39931513,
+			CoverCardID: 18969888,
 			Main: buildList(
 				repeat(3, 39931513), // Paidra
 				repeat(3, 91810826), // Chundra
@@ -1050,11 +956,26 @@ type Store struct {
 	byID    map[string]Deck
 }
 
+// SanitizeDeckID strips all characters except ASCII alphanumeric, '-', and '_'
+// so deck IDs are always safe for Content-Disposition filenames and URLs.
+func SanitizeDeckID(id string) string {
+	var b strings.Builder
+	b.Grow(len(id))
+	for i := 0; i < len(id) && b.Len() < 64; i++ {
+		c := id[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' {
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
 func OpenStore(dbPath string) (*Store, error) {
 	db, err := sql.Open("sqlite3", dbPath+"?_busy_timeout=5000")
 	if err != nil {
 		return nil, err
 	}
+	db.SetMaxOpenConns(1)
 	_, err = db.Exec(`
 		PRAGMA journal_mode = WAL;
 		CREATE TABLE IF NOT EXISTS user_decks (
@@ -1153,6 +1074,7 @@ func (s *Store) SaveCustom(id, name, desc string, main, extra, side []uint32) (D
 	if strings.TrimSpace(name) == "" {
 		return Deck{}, fmt.Errorf("deck name required")
 	}
+	id = SanitizeDeckID(id)
 	if id == "" {
 		id = fmt.Sprintf("custom-%d", time.Now().UnixMilli())
 	}

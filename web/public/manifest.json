@@ -1,7 +1,7 @@
 {
-  "name": "YGO-DUEL — Yu-Gi-Oh! Simulator",
+  "name": "YGO-DUEL — Unofficial Card Game Simulator & Learning App",
   "short_name": "YGO-DUEL",
-  "description": "Yu-Gi-Oh! Master Rule 5 Simulator, Deck Builder & Regelbuch (DE/EN)",
+  "description": "Trading-Card Simulator & Lern-App — Master Rule 5, Deck Builder & Regelbuch (DE/EN)",
   "id": "/",
   "start_url": "/",
   "scope": "/",

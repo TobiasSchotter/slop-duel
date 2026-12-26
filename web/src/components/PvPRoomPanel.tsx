@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Check,
   Clock,
@@ -75,8 +75,9 @@ export const PvPRoomPanel: React.FC<Props> = ({
   onUpdateName,
   onUpdateSettings,
 }) => {
+  const defaultHostName = lang === 'de' ? 'Spieler 1' : 'Player 1';
   const [name, setName] = useState(() =>
-    loadSavedName(initialJoinCode ? (lang === 'de' ? 'Gast' : 'Guest') : 'Tobias'),
+    loadSavedName(initialJoinCode ? (lang === 'de' ? 'Gast' : 'Guest') : defaultHostName),
   );
   const [format, setFormat] = useState<'mr5' | 'classic'>('mr5');
   const [matchFormat, setMatchFormat] = useState<'bo1' | 'bo3'>('bo3');
@@ -84,6 +85,13 @@ export const PvPRoomPanel: React.FC<Props> = ({
   const [allowCoach, setAllowCoach] = useState<boolean>(false);
   const [joinCode, setJoinCode] = useState<string>(initialJoinCode.toUpperCase());
   const [copied, setCopied] = useState<'link' | 'code' | ''>('');
+
+  const mySeatName = room?.seats[room.my_seat]?.name;
+  useEffect(() => {
+    if (room && mySeatName && mySeatName.trim()) {
+      setName(mySeatName);
+    }
+  }, [room?.code, room?.my_seat, mySeatName]);
 
   const saveName = (v: string) => {
     setName(v);
@@ -94,7 +102,8 @@ export const PvPRoomPanel: React.FC<Props> = ({
     }
   };
 
-  const myDeck = decks.find((d) => d.id === selectedDeckId) || decks[0];
+  const activeDeckId = (room && room.seats[room.my_seat]?.deck_id) || selectedDeckId;
+  const myDeck = decks.find((d) => d.id === activeDeckId) || decks.find((d) => d.id === selectedDeckId) || decks[0];
 
   const copyText = async (txt: string, kind: 'link' | 'code') => {
     try {
@@ -242,7 +251,10 @@ export const PvPRoomPanel: React.FC<Props> = ({
                   <div className="text-[10px] text-slate-400">
                     {lang === 'de' ? 'Dein gewähltes Deck (unten änderbar)' : 'Your deck (pick any deck below)'}
                   </div>
-                  <div className="text-xs font-bold text-white truncate">
+                  <div
+                    className="text-xs font-bold text-white line-clamp-2 leading-tight"
+                    title={lang === 'de' ? myDeck.name_de : myDeck.name_en}
+                  >
                     {lang === 'de' ? myDeck.name_de : myDeck.name_en}
                   </div>
                 </div>
@@ -432,7 +444,8 @@ export const PvPRoomPanel: React.FC<Props> = ({
               </label>
             ) : (
               <span className="text-slate-400">
-                KI-Coach: {room.allow_coach ? (lang === 'de' ? 'Erlaubt' : 'Allowed') : lang === 'de' ? 'Aus (Fair Play)' : 'Off (Fair Play)'}
+                {lang === 'de' ? 'KI-Coach:' : 'AI Coach:'}{' '}
+                {room.allow_coach ? (lang === 'de' ? 'Erlaubt' : 'Allowed') : lang === 'de' ? 'Aus (Fair Play)' : 'Off (Fair Play)'}
               </span>
             )}
           </div>
@@ -478,7 +491,7 @@ export const PvPRoomPanel: React.FC<Props> = ({
                 maxLength={24}
                 onChange={(e) => saveName(e.target.value)}
                 className="w-full px-3 py-2 rounded-xl bg-obsidian border border-borderline text-white font-semibold focus:outline-none focus:border-gold"
-                placeholder="Tobias"
+                placeholder={defaultHostName}
               />
             </label>
 
@@ -556,7 +569,7 @@ export const PvPRoomPanel: React.FC<Props> = ({
             disabled={busy || !myDeck}
             onClick={() =>
               onCreateRoom({
-                name: name.trim() || 'Spieler 1',
+                name: name.trim() || defaultHostName,
                 deckId: myDeck?.id || selectedDeckId,
                 format,
                 matchFormat,
@@ -642,7 +655,12 @@ export const PvPRoomPanel: React.FC<Props> = ({
                 <div className="text-[10px] text-cyanfx font-semibold">
                   {lang === 'de' ? 'Ausgewähltes Deck:' : 'Selected Deck:'}
                 </div>
-                <div className="font-bold text-white truncate">{lang === 'de' ? myDeck.name_de : myDeck.name_en}</div>
+                <div
+                  className="font-bold text-white line-clamp-2 leading-tight"
+                  title={lang === 'de' ? myDeck.name_de : myDeck.name_en}
+                >
+                  {lang === 'de' ? myDeck.name_de : myDeck.name_en}
+                </div>
               </div>
             </div>
           )}

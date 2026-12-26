@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BookOpen, Globe, Home, Layers, Swords, Trophy, User } from 'lucide-react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { BookOpen, Globe, Home, Layers, Loader2, Swords, Trophy, User } from 'lucide-react';
 import {
   createPvPRoom,
   fetchAuthMe,
@@ -9,17 +9,18 @@ import {
   joinPvPRoom,
   saveCloudFavorites,
 } from './api';
-import { AuthModal } from './components/AuthModal';
-import { DeckBuilder } from './components/DeckBuilder';
-import { DuelArena } from './components/DuelArena';
 import { InstallPwaButton } from './components/InstallPwaButton';
 import { DuelLaunchConfig, Lobby } from './components/Lobby';
-import { HumanActionPayload } from './components/PromptModal';
-import { Regelbuch } from './components/Regelbuch';
-import { StatsView } from './components/StatsView';
+import type { HumanActionPayload } from './components/PromptModal';
 import { appendGuestMatch, clearGuestHistory, loadGuestHistory } from './guestHistory';
 import { t } from './i18n';
 import { AuthUser, BoardState, Deck, Lang, MatchRecord, PvPRoomView, PvPTimerTick, ResumeState } from './types';
+
+const AuthModal = lazy(() => import('./components/AuthModal').then((m) => ({ default: m.AuthModal })));
+const DeckBuilder = lazy(() => import('./components/DeckBuilder').then((m) => ({ default: m.DeckBuilder })));
+const DuelArena = lazy(() => import('./components/DuelArena').then((m) => ({ default: m.DuelArena })));
+const Regelbuch = lazy(() => import('./components/Regelbuch').then((m) => ({ default: m.Regelbuch })));
+const StatsView = lazy(() => import('./components/StatsView').then((m) => ({ default: m.StatsView })));
 
 type Tab = 'duel' | 'decks' | 'stats' | 'rules';
 const SAVED_DUEL_KEY = 'slop_duel_saved_session_v1';
@@ -142,7 +143,7 @@ export const App: React.FC = () => {
   const [wsDisconnected, setWsDisconnected] = useState(false);
   const [lastConfig, setLastConfig] = useState<DuelLaunchConfig | null>(null);
   const [rulesDrawer, setRulesDrawer] = useState(false);
-  const [toast, setToast] = useState<string>('');
+  const [toast, setToast] = useState<{ msg: string; tone: 'error' | 'success' } | null>(null);
 
   // Optional user account & guest local history
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
@@ -173,6 +174,57 @@ export const App: React.FC = () => {
   langRef.current = lang;
   const duelStateRef = useRef<BoardState | null>(duelState);
   duelStateRef.current = duelState;
+  const pendingSnapshotRef = useRef<{ config: DuelLaunchConfig; resume: ResumeState } | null>(null);
+  const snapshotTimerRef = useRef<number | null>(null);
+  const handleBackLobbyRef = useRef<() => void>(() => {});
+
+  const flushDuelSnapshot = useCallback(() => {
+    if (snapshotTimerRef.current !== null) {
+      window.clearTimeout(snapshotTimerRef.current);
+      snapshotTimerRef.current = null;
+    }
+    const pending = pendingSnapshotRef.current;
+    if (pending) {
+      pendingSnapshotRef.current = null;
+      saveDuelSnapshot(pending.config, pending.resume);
+    }
+  }, []);
+
+  const scheduleDuelSnapshot = useCallback(
+    (config: DuelLaunchConfig, resume?: ResumeState) => {
+      if (!resume) {
+        if (snapshotTimerRef.current !== null) {
+          window.clearTimeout(snapshotTimerRef.current);
+          snapshotTimerRef.current = null;
+        }
+        pendingSnapshotRef.current = null;
+        saveDuelSnapshot(config, undefined);
+        return;
+      }
+      pendingSnapshotRef.current = { config, resume };
+      if (snapshotTimerRef.current !== null) {
+        window.clearTimeout(snapshotTimerRef.current);
+      }
+      snapshotTimerRef.current = window.setTimeout(() => {
+        snapshotTimerRef.current = null;
+        const p = pendingSnapshotRef.current;
+        if (p) {
+          pendingSnapshotRef.current = null;
+          saveDuelSnapshot(p.config, p.resume);
+        }
+      }, 600);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    const onPageHide = () => flushDuelSnapshot();
+    window.addEventListener('pagehide', onPageHide);
+    return () => {
+      window.removeEventListener('pagehide', onPageHide);
+      flushDuelSnapshot();
+    };
+  }, [flushDuelSnapshot]);
 
   const loadDecks = useCallback(() => {
     fetchDecks().then(setDecks).catch(() => {});
@@ -192,7 +244,7 @@ export const App: React.FC = () => {
         if (me.user) {
           fetchMyStats()
             .then((s) => {
-              if (Array.isArray(s.favorites) && s.favorites.length > 0) {
+              if (Array.isArray(s.favorites)) {
                 setCloudFavorites(s.favorites);
               }
             })
@@ -216,7 +268,9 @@ export const App: React.FC = () => {
     const myDeckId = isPvP
       ? pvpRoom?.seats[pvpRoom.my_seat]?.deck_id || ''
       : lastConfig?.playerDeckId || '';
-    const oppDeckId = isPvP ? '' : lastConfig?.botDeckId || '';
+    const oppDeckId = isPvP
+      ? pvpRoom?.seats[1 - pvpRoom.my_seat]?.deck_id || ''
+      : lastConfig?.botDeckId || '';
     const myDeckObj = decks.find((d) => d.id === myDeckId);
     const oppDeckObj = decks.find((d) => d.id === oppDeckId);
     const effectiveWinner = isPvP && pvpRoom?.match_format === 'bo3' && pvpRoom.series_winner != null
@@ -286,11 +340,7 @@ export const App: React.FC = () => {
           : 'You are in the middle of an active duel! Really leave? (Tip: Use the in-game "Undo" button to revert a move.)';
       const leave = window.confirm(msg);
       if (leave) {
-        const ws = wsRef.current;
-        wsRef.current = null;
-        ws?.close();
-        localStorage.removeItem(SAVED_DUEL_KEY);
-        setDuelState(null);
+        handleBackLobbyRef.current();
       } else {
         window.history.pushState({ slopDuelGuard: true }, '', window.location.href);
       }
@@ -315,13 +365,15 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey, true);
   }, [rulesDrawer]);
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 5000);
+  const showToast = (msg: string, tone: 'error' | 'success' = 'error') => {
+    setToast({ msg, tone });
+    setTimeout(() => setToast((cur) => (cur?.msg === msg ? null : cur)), 5000);
   };
 
   const sendWS = (payload: Record<string, unknown>) => {
-    const isPvPActive = duelStateRef.current?.mode === 'pvp' || Boolean(pvpWsRef.current);
+    const isPvPActive =
+      duelStateRef.current?.mode === 'pvp' ||
+      (!duelStateRef.current && Boolean(pvpWsRef.current));
     const ws = isPvPActive ? pvpWsRef.current : wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(payload));
@@ -467,6 +519,17 @@ export const App: React.FC = () => {
   };
 
   const connectDuelWS = (cfg: DuelLaunchConfig, initPayload: Record<string, unknown>) => {
+    // Ensure any stale PvP socket/room state is completely torn down before starting Solo!
+    if (pvpWsRef.current) {
+      const pws = pvpWsRef.current;
+      pvpWsRef.current = null;
+      pws.close();
+    }
+    savePvPSession(null);
+    setPvpRoom(null);
+    setPvpInviteUrl('');
+    setPvpTimer(null);
+
     setLastConfig(cfg);
     lastConfigRef.current = cfg;
     setWsDisconnected(false);
@@ -490,9 +553,9 @@ export const App: React.FC = () => {
           const st: BoardState = msg.state;
           setDuelState(st);
           if (st.winner != null) {
-            saveDuelSnapshot(cfg, undefined);
+            scheduleDuelSnapshot(cfg, undefined);
           } else if (st.resume && lastConfigRef.current) {
-            saveDuelSnapshot(lastConfigRef.current, st.resume);
+            scheduleDuelSnapshot(lastConfigRef.current, st.resume);
           }
         } else if (msg.type === 'error' && msg.error) {
           if (initPayload.type === 'resume' && !duelStateRef.current) {
@@ -519,7 +582,7 @@ export const App: React.FC = () => {
   };
 
   const startDuel = (cfg: DuelLaunchConfig) => {
-    saveDuelSnapshot(cfg, undefined);
+    scheduleDuelSnapshot(cfg, undefined);
     connectDuelWS(cfg, {
       type: 'start',
       player_deck_id: cfg.playerDeckId,
@@ -545,6 +608,11 @@ export const App: React.FC = () => {
   };
 
   const handleBackLobby = () => {
+    if (snapshotTimerRef.current !== null) {
+      window.clearTimeout(snapshotTimerRef.current);
+      snapshotTimerRef.current = null;
+    }
+    pendingSnapshotRef.current = null;
     const ws = wsRef.current;
     wsRef.current = null;
     ws?.close();
@@ -560,6 +628,7 @@ export const App: React.FC = () => {
     setDuelState(null);
     setTab('duel');
   };
+  handleBackLobbyRef.current = handleBackLobby;
 
   const inLiveDuelView = tab === 'duel' && Boolean(duelState);
 
@@ -659,27 +728,43 @@ export const App: React.FC = () => {
         </div>
       </header>
 
-      {/* Disconnected Banner with 1-Click Seamless Resume! */}
-      {wsDisconnected && duelState && (
+      {/* Disconnected Banner with 1-Click Seamless Resume (Live Duel & PvP Waiting Room)! */}
+      {wsDisconnected && (duelState || pvpRoom) && (
         <div className="px-4 py-2 bg-rose-950 border-b border-rose-500 text-rose-100 text-xs font-bold flex flex-wrap items-center justify-between gap-2">
           <span>
-            {lang === 'de'
-              ? 'Verbindung kurz getrennt (z. B. nach Server-Update) — dein Spielstand ist gesichert!'
-              : 'Connection interrupted (e.g. after server update) — your duel progress is saved!'}
+            {duelState
+              ? lang === 'de'
+                ? 'Verbindung kurz getrennt (z. B. nach Server-Update) — dein Spielstand ist gesichert!'
+                : 'Connection interrupted (e.g. after server update) — your duel progress is saved!'
+              : lang === 'de'
+                ? 'Verbindung zum PvP-Warteraum unterbrochen (Raum evtl. abgelaufen).'
+                : 'Disconnected from PvP waiting room (room may have expired).'}
           </span>
-          <div className="flex items-center gap-2">
-            {duelState.mode === 'pvp' ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {duelState?.mode === 'pvp' || (!duelState && pvpRoom) ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const saved = loadSavedPvP();
+                    if (saved) connectPvPWS(saved.code, saved.seatToken);
+                    else handlePvPLeaveRoom();
+                  }}
+                  className="px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-obsidian font-extrabold text-xs"
+                >
+                  {lang === 'de' ? 'Wiederverbinden' : 'Reconnect'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePvPLeaveRoom}
+                  className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-bold text-xs"
+                >
+                  {lang === 'de' ? 'Raum verlassen' : 'Leave Room'}
+                </button>
+              </>
+            ) : lastConfig && duelState?.resume ? (
               <button
-                onClick={() => {
-                  const saved = loadSavedPvP();
-                  if (saved) connectPvPWS(saved.code, saved.seatToken);
-                }}
-                className="px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-obsidian font-extrabold text-xs"
-              >
-                {lang === 'de' ? 'Wiederverbinden' : 'Reconnect'}
-              </button>
-            ) : lastConfig && duelState.resume ? (
-              <button
+                type="button"
                 onClick={() => resumeDuel(lastConfig, duelState.resume!)}
                 className="px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-obsidian font-extrabold text-xs"
               >
@@ -687,10 +772,11 @@ export const App: React.FC = () => {
               </button>
             ) : null}
             <button
+              type="button"
               onClick={() => window.location.reload()}
               className="px-3 py-1 rounded-lg bg-amber-500 text-obsidian font-extrabold text-xs"
             >
-              {lang === 'de' ? 'Neu laden & fortsetzen' : 'Reload & Resume'}
+              {lang === 'de' ? 'Neu laden' : 'Reload'}
             </button>
           </div>
         </div>
@@ -699,9 +785,18 @@ export const App: React.FC = () => {
       {/* Main Content */}
       <div className={`flex-1 flex flex-col ${inLiveDuelView ? 'min-h-0 overflow-hidden' : ''}`}>
         <UIErrorBoundary onReset={handleBackLobby}>
+          <Suspense
+            fallback={
+              <div className="flex-1 flex items-center justify-center p-12 text-slate-400 gap-2 text-sm">
+                <Loader2 className="w-5 h-5 animate-spin text-gold" />
+                <span>{lang === 'de' ? 'Lade Ansicht…' : 'Loading view…'}</span>
+              </div>
+            }
+          >
           {duelState && (
             <div className={tab === 'duel' ? 'flex-1 min-h-0 flex flex-col' : 'hidden'}>
               <DuelArena
+                key={`${duelState.mode || 'bot'}-${pvpRoom?.code || 'solo'}-${pvpRoom?.game_number || 1}-${duelState.resume?.seed || pvpRoom?.match_count || 0}`}
                 state={duelState}
                 lang={lang}
                 beginnerHelp={beginnerHelp}
@@ -781,38 +876,53 @@ export const App: React.FC = () => {
           )}
 
           {tab === 'rules' && <Regelbuch lang={lang} />}
+          </Suspense>
         </UIErrorBoundary>
       </div>
 
       {/* Optional Login / Account Modal */}
       {authModalOpen && (
-        <AuthModal
-          lang={lang}
-          user={authUser}
-          googleEnabled={googleEnabled}
-          onClose={() => setAuthModalOpen(false)}
-          onAuthSuccess={(u) => {
-            setAuthUser(u);
-            setAuthModalOpen(false);
-            fetchMyStats()
-              .then((s) => {
-                if (Array.isArray(s.favorites) && s.favorites.length > 0) {
-                  setCloudFavorites(s.favorites);
-                }
-              })
-              .catch(() => {});
-            showToast(
-              lang === 'de'
-                ? `Willkommen, ${u.display_name}! Statistiken & Favoriten werden jetzt synchronisiert.`
-                : `Welcome, ${u.display_name}! Stats & favorites are now synced.`,
-            );
-          }}
-          onLogout={() => {
-            setAuthUser(null);
-            setCloudFavorites(null);
-            setAuthModalOpen(false);
-          }}
-        />
+        <Suspense fallback={null}>
+          <AuthModal
+            lang={lang}
+            user={authUser}
+            googleEnabled={googleEnabled}
+            onClose={() => setAuthModalOpen(false)}
+            onAuthSuccess={(u) => {
+              setAuthUser(u);
+              setAuthModalOpen(false);
+              fetchMyStats()
+                .then((s) => {
+                  if (Array.isArray(s.favorites)) {
+                    setCloudFavorites(s.favorites);
+                  }
+                })
+                .catch(() => {});
+              showToast(
+                lang === 'de'
+                  ? `Willkommen, ${u.display_name}! Statistiken & Favoriten werden jetzt synchronisiert.`
+                  : `Welcome, ${u.display_name}! Stats & favorites are now synced.`,
+                'success',
+              );
+            }}
+            onLogout={() => {
+              setAuthUser(null);
+              setCloudFavorites(null);
+              setAuthModalOpen(false);
+            }}
+            onAccountDeleted={() => {
+              setAuthUser(null);
+              setCloudFavorites(null);
+              setAuthModalOpen(false);
+              showToast(
+                lang === 'de'
+                  ? 'Dein Konto und alle Cloud-Daten wurden dauerhaft gelöscht.'
+                  : 'Your account and all cloud data have been permanently deleted.',
+                'success',
+              );
+            }}
+          />
+        </Suspense>
       )}
 
       {/* Mid-Duel Slide-Over Regelbuch Drawer (never loses match state!) */}
@@ -825,15 +935,29 @@ export const App: React.FC = () => {
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-2xl h-full bg-obsidian border-l border-borderline p-4 sm:p-5 overflow-hidden shadow-2xl"
           >
-            <Regelbuch lang={lang} drawer onClose={() => setRulesDrawer(false)} />
+            <Suspense
+              fallback={
+                <div className="flex items-center justify-center h-full text-slate-400 gap-2 text-sm">
+                  <Loader2 className="w-5 h-5 animate-spin text-gold" />
+                </div>
+              }
+            >
+              <Regelbuch lang={lang} drawer onClose={() => setRulesDrawer(false)} />
+            </Suspense>
           </div>
         </div>
       )}
 
       {/* Toast */}
       {toast && (
-        <div className="fixed bottom-4 right-4 z-50 px-4 py-2.5 rounded-xl bg-rose-950 border border-rose-500 text-rose-100 text-xs font-semibold shadow-xl">
-          {toast}
+        <div
+          className={`fixed bottom-4 right-4 z-50 px-4 py-2.5 rounded-xl border text-xs font-semibold shadow-xl ${
+            toast.tone === 'success'
+              ? 'bg-emerald-950 border-emerald-500 text-emerald-100'
+              : 'bg-rose-950 border-rose-500 text-rose-100'
+          }`}
+        >
+          {toast.msg}
         </div>
       )}
     </div>

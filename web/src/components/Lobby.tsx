@@ -105,7 +105,7 @@ export const Lobby: React.FC<Props> = ({
   const foilOn = isFoilEnabled();
 
   useEffect(() => {
-    if (cloudFavorites && cloudFavorites.length > 0) {
+    if (cloudFavorites !== null) {
       setFavIds(cloudFavorites);
     }
   }, [cloudFavorites]);
@@ -205,6 +205,7 @@ export const Lobby: React.FC<Props> = ({
             }}
             alt=""
             loading="lazy"
+            decoding="async"
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
           />
           {foilOn && <span className={`foil-overlay foil-mini ${rarity.foilClass}`} />}
@@ -212,7 +213,10 @@ export const Lobby: React.FC<Props> = ({
 
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex items-start justify-between gap-1">
-            <div className="font-bold text-sm text-white leading-snug line-clamp-1">
+            <div
+              className="font-bold text-sm text-white leading-snug line-clamp-2"
+              title={lang === 'de' ? d.name_de : d.name_en}
+            >
               {lang === 'de' ? d.name_de : d.name_en}
             </div>
             <button
@@ -342,14 +346,14 @@ export const Lobby: React.FC<Props> = ({
         </div>
 
         {/* Selected Matchup Summary + Launch Button */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0 min-w-0">
           {pDeck && bDeck && (
-            <div className="flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-obsidian/80 border border-borderline">
+            <div className="flex items-center gap-2.5 sm:gap-3 px-3 sm:px-3.5 py-2.5 rounded-xl bg-obsidian/80 border border-borderline min-w-0">
               <button
                 type="button"
                 onClick={() => setPreviewDeck(pDeck)}
-                className="flex items-center gap-2 hover:opacity-90 text-left"
-                title={lang === 'de' ? 'Deck-Vorschau öffnen' : 'Open deck preview'}
+                className="flex items-center gap-2 hover:opacity-90 text-left min-w-0 flex-1"
+                title={lang === 'de' ? pDeck.name_de : pDeck.name_en}
               >
                 <div className="relative w-11 h-11 rounded-lg overflow-hidden border border-cyan-500/70 shrink-0 bg-slate-900">
                   <img
@@ -361,19 +365,24 @@ export const Lobby: React.FC<Props> = ({
                     <span className={`foil-overlay foil-mini ${getCardRarity(pDeck.cover_card_id || pDeck.main[0]).foilClass}`} />
                   )}
                 </div>
-                <div className="text-xs max-w-[125px]">
+                <div className="text-xs min-w-0 flex-1 sm:max-w-[195px] xl:max-w-[240px]">
                   <div className="text-cyanfx font-semibold flex items-center gap-1">
-                    {t('yourDeck', lang)} <Eye className="w-3 h-3 opacity-70" />
+                    {t('yourDeck', lang)} <Eye className="w-3 h-3 opacity-70 shrink-0" />
                   </div>
-                  <div className="text-white font-bold truncate">{lang === 'de' ? pDeck.name_de : pDeck.name_en}</div>
+                  <div
+                    className="text-white font-bold line-clamp-2 leading-tight"
+                    title={lang === 'de' ? pDeck.name_de : pDeck.name_en}
+                  >
+                    {lang === 'de' ? pDeck.name_de : pDeck.name_en}
+                  </div>
                 </div>
               </button>
-              <span className="text-gold font-black text-xs px-1">VS</span>
+              <span className="text-gold font-black text-xs px-1 shrink-0">VS</span>
               <button
                 type="button"
                 onClick={() => setPreviewDeck(bDeck)}
-                className="flex items-center gap-2 hover:opacity-90 text-left"
-                title={lang === 'de' ? 'Deck-Vorschau öffnen' : 'Open deck preview'}
+                className="flex items-center gap-2 hover:opacity-90 text-left min-w-0 flex-1"
+                title={lang === 'de' ? bDeck.name_de : bDeck.name_en}
               >
                 <div className="relative w-11 h-11 rounded-lg overflow-hidden border border-rose-500/70 shrink-0 bg-slate-900">
                   <img
@@ -385,11 +394,16 @@ export const Lobby: React.FC<Props> = ({
                     <span className={`foil-overlay foil-mini ${getCardRarity(bDeck.cover_card_id || bDeck.main[0]).foilClass}`} />
                   )}
                 </div>
-                <div className="text-xs max-w-[125px]">
+                <div className="text-xs min-w-0 flex-1 sm:max-w-[195px] xl:max-w-[240px]">
                   <div className="text-rose-400 font-semibold flex items-center gap-1">
-                    {t('botDeck', lang)} <Eye className="w-3 h-3 opacity-70" />
+                    {t('botDeck', lang)} <Eye className="w-3 h-3 opacity-70 shrink-0" />
                   </div>
-                  <div className="text-white font-bold truncate">{lang === 'de' ? bDeck.name_de : bDeck.name_en}</div>
+                  <div
+                    className="text-white font-bold line-clamp-2 leading-tight"
+                    title={lang === 'de' ? bDeck.name_de : bDeck.name_en}
+                  >
+                    {lang === 'de' ? bDeck.name_de : bDeck.name_en}
+                  </div>
                 </div>
               </button>
             </div>
@@ -575,7 +589,7 @@ export const Lobby: React.FC<Props> = ({
             <Star className="w-4 h-4 fill-gold" />
             {lang === 'de' ? 'Deine Favoriten' : 'Your Favorites'}
           </h3>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
             {favDecks.map((d) => renderDeckCard(d))}
           </div>
         </div>
@@ -594,12 +608,40 @@ export const Lobby: React.FC<Props> = ({
         {grouped.map((g) => (
           <div key={g.cat} className="space-y-2.5">
             <h3 className="text-sm font-bold text-slate-300 uppercase tracking-wider">{catLabel(g.cat)}</h3>
-            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
               {g.items.map((d) => renderDeckCard(d))}
             </div>
           </div>
         ))}
       </div>
+
+      {/* Subtle Open-Source & Fan-Project Footer */}
+      <footer className="pt-6 mt-4 border-t border-borderline/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-slate-500">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <a
+            href="https://github.com/TobiasSchotter/slop-duel"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-slate-400 hover:text-gold transition underline-offset-2 hover:underline"
+          >
+            GitHub (AGPL-3.0)
+          </a>
+          <span aria-hidden="true">•</span>
+          <a
+            href="https://ygoprodeck.com/api-guide/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-slate-400 hover:text-cyanfx transition underline-offset-2 hover:underline"
+          >
+            {lang === 'de' ? 'Kartendaten: YGOPRODeck API' : 'Card data: YGOPRODeck API'}
+          </a>
+        </div>
+        <p className="text-slate-500 leading-snug">
+          {lang === 'de'
+            ? 'Inoffizielles, nicht-kommerzielles Fan-Projekt — nicht verbunden mit Konami, Shueisha oder TV Tokyo.'
+            : 'Unofficial, non-commercial fan project — not affiliated with Konami, Shueisha, or TV Tokyo.'}
+        </p>
+      </footer>
 
       {/* Full Deck Preview Modal */}
       {previewDeck && (
@@ -607,12 +649,13 @@ export const Lobby: React.FC<Props> = ({
           deck={previewDeck}
           lang={lang}
           beginnerHelp={beginnerHelp}
+          isPvP={lobbyMode === 'pvp'}
           isFav={favIds.includes(previewDeck.id)}
           isPlayer={previewDeck.id === playerDeckId}
           isBot={previewDeck.id === botDeckId}
           foilOn={foilOn}
           onToggleFav={() => toggleFav(previewDeck.id)}
-          onPickPlayer={() => setPlayerDeckId(previewDeck.id)}
+          onPickPlayer={() => handleSelectDeck(previewDeck.id)}
           onPickBot={() => setBotDeckId(previewDeck.id)}
           onClose={() => setPreviewDeck(null)}
         />
@@ -625,6 +668,7 @@ interface PreviewProps {
   deck: Deck;
   lang: Lang;
   beginnerHelp: boolean;
+  isPvP: boolean;
   isFav: boolean;
   isPlayer: boolean;
   isBot: boolean;
@@ -639,6 +683,7 @@ const DeckPreviewModal: React.FC<PreviewProps> = ({
   deck,
   lang,
   beginnerHelp,
+  isPvP,
   isFav,
   isPlayer,
   isBot,
@@ -722,6 +767,7 @@ const DeckPreviewModal: React.FC<PreviewProps> = ({
                     src={cardArtUrl(id, 'small')}
                     alt={name}
                     loading="lazy"
+                    decoding="async"
                     className="w-full h-full object-cover"
                   />
                   {foilOn && <span className={`foil-overlay foil-mini ${r.foilClass}`} />}
@@ -758,15 +804,18 @@ const DeckPreviewModal: React.FC<PreviewProps> = ({
               <img src={cardArtUrl(coverId, 'cropped')} alt="" className="w-full h-full object-cover" />
               {foilOn && <span className={`foil-overlay foil-mini ${getCardRarity(coverId).foilClass}`} />}
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h3 className="font-extrabold text-base sm:text-lg text-white truncate">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-start gap-2">
+                <h3
+                  className="font-extrabold text-base sm:text-lg text-white leading-tight line-clamp-2"
+                  title={lang === 'de' ? deck.name_de : deck.name_en}
+                >
                   {lang === 'de' ? deck.name_de : deck.name_en}
                 </h3>
                 <button
                   type="button"
                   onClick={onToggleFav}
-                  className={`p-1 rounded-lg border transition ${
+                  className={`p-1 rounded-lg border transition shrink-0 ${
                     isFav
                       ? 'bg-gold/15 border-gold text-gold'
                       : 'bg-panel border-borderline text-slate-400 hover:text-gold'
@@ -775,7 +824,7 @@ const DeckPreviewModal: React.FC<PreviewProps> = ({
                   <Star className={`w-4 h-4 ${isFav ? 'fill-gold' : ''}`} />
                 </button>
               </div>
-              <p className="text-xs text-slate-400 line-clamp-1">
+              <p className="text-xs text-slate-400 line-clamp-2 leading-snug mt-0.5">
                 {lang === 'de' ? deck.desc_de : deck.desc_en}
               </p>
             </div>
@@ -784,7 +833,7 @@ const DeckPreviewModal: React.FC<PreviewProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <div className="hidden md:flex items-center gap-1.5 text-[11px] font-semibold mr-2">
               <span className="px-2 py-0.5 rounded bg-amber-950/60 border border-amber-600/40 text-amber-200">
-                {mainBreakdown.monsters} Monster
+                {mainBreakdown.monsters} {lang === 'de' ? 'Monster' : 'Monsters'}
               </span>
               <span className="px-2 py-0.5 rounded bg-emerald-950/60 border border-emerald-600/40 text-emerald-200">
                 {mainBreakdown.spells} {lang === 'de' ? 'Zauber' : 'Spells'}
@@ -807,22 +856,25 @@ const DeckPreviewModal: React.FC<PreviewProps> = ({
                 ? lang === 'de' ? '✓ Dein Deck' : '✓ Your Deck'
                 : lang === 'de' ? 'Als mein Deck wählen' : 'Use as My Deck'}
             </button>
-            <button
-              type="button"
-              onClick={onPickBot}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
-                isBot
-                  ? 'bg-rose-500/30 border-rose-400 text-rose-100'
-                  : 'bg-panel hover:bg-rose-950/50 border-borderline text-slate-200'
-              }`}
-            >
-              {isBot
-                ? lang === 'de' ? '✓ Bot-Deck' : '✓ Bot Deck'
-                : lang === 'de' ? 'Als Bot-Deck wählen' : 'Use as Bot Deck'}
-            </button>
+            {!isPvP && (
+              <button
+                type="button"
+                onClick={onPickBot}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+                  isBot
+                    ? 'bg-rose-500/30 border-rose-400 text-rose-100'
+                    : 'bg-panel hover:bg-rose-950/50 border-borderline text-slate-200'
+                }`}
+              >
+                {isBot
+                  ? lang === 'de' ? '✓ Bot-Deck' : '✓ Bot Deck'
+                  : lang === 'de' ? 'Als Bot-Deck wählen' : 'Use as Bot Deck'}
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}
+              aria-label={lang === 'de' ? 'Schließen' : 'Close'}
               className="p-1.5 rounded-lg bg-panel hover:bg-slate-800 border border-borderline text-slate-300"
             >
               <X className="w-4 h-4" />

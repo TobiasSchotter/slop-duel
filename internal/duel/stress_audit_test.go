@@ -1370,13 +1370,13 @@ func TestStressAudit(t *testing.T) {
 		byID[d.ID] = d
 	}
 	t.Logf("Loaded %d curated decks from decks.CuratedDecks()", len(allDecks))
-	if len(allDecks) < 21 {
-		t.Errorf("expected at least 21 curated decks, got %d", len(allDecks))
+	if len(allDecks) < 20 {
+		t.Errorf("expected at least 20 curated decks, got %d", len(allDecks))
 	}
 
 	rep := newAuditReport()
 
-	// -------- Part 1: Full Bot-vs-Bot Stress Matrix across ALL 21 Curated Decks (35 duels) --------
+	// -------- Part 1: Full Bot-vs-Bot Stress Matrix across ALL 20 Curated Decks (34 duels) --------
 	t.Run("AllCuratedDecksBotVsBot", func(t *testing.T) {
 		type matchSpec struct {
 			d0     string
@@ -1389,7 +1389,7 @@ func TestStressAudit(t *testing.T) {
 		var matches []matchSpec
 		diffs := []string{"beginner", "normal", "advanced", "pro"}
 
-		// 1a. Ring covering EVERY single one of the 21 curated decks as both P0 and P1!
+		// 1a. Ring covering EVERY single one of the 20 curated decks as both P0 and P1!
 		for i := 0; i < len(allDecks); i++ {
 			d0 := allDecks[i]
 			d1 := allDecks[(i+1)%len(allDecks)]
@@ -1408,14 +1408,14 @@ func TestStressAudit(t *testing.T) {
 			{"meta-branded-dracotail", "meta-maliss-ignister", "advanced", "mr5", 424242 + 4*997},
 			{"meta-ryzeal-fiendsmith", "meta-swordsoul", "pro", "mr5", 424242 + 5*997},
 			{"meta-sky-striker", "meta-labrynth", "pro", "mr5", 777001},
-			{"meta-branded", "meta-tenpai", "pro", "mr5", 777002},
+			{"meta-angelechy-2026", "meta-tenpai", "pro", "mr5", 777002},
 			{"meta-toon-ycs2026", "meta-branded-dracotail", "advanced", "mr5", 777003},
 			{"meta-maliss-ignister", "meta-ryzeal-fiendsmith", "pro", "mr5", 777004},
 			{"meta-blue-eyes-2026", "meta-tenpai", "pro", "mr5", 777005},
 			{"iconic-cyber-dragon", "iconic-hero", "advanced", "mr5", 777006},
 			{"iconic-dark-magician", "iconic-blue-eyes", "normal", "classic", 777007},
 			{"starter-classic", "iconic-red-eyes", "normal", "classic", 777008},
-			{"iconic-exodia", "meta-labrynth", "advanced", "mr5", 777009},
+			{"meta-elfnote-ars-magna", "meta-labrynth", "advanced", "mr5", 777009},
 			{"starter-synchro", "meta-swordsoul", "pro", "mr5", 777010},
 			{"starter-xyz", "meta-ryzeal-fiendsmith", "pro", "mr5", 777011},
 		}
@@ -1445,8 +1445,8 @@ func TestStressAudit(t *testing.T) {
 			{"meta-branded-dracotail", "meta-maliss-ignister", "on", 550006},
 			{"meta-ryzeal-fiendsmith", "meta-swordsoul", "auto", 550007},
 			{"meta-sky-striker", "meta-labrynth", "on", 550008},
-			{"meta-branded", "meta-tenpai", "off", 550009},
-			{"iconic-exodia", "iconic-red-eyes", "on", 550010},
+			{"meta-angelechy-2026", "meta-tenpai", "off", 550009},
+			{"meta-elfnote-ars-magna", "iconic-red-eyes", "on", 550010},
 		}
 		for _, hp := range humanPairs {
 			d0 := byID[hp.d0]

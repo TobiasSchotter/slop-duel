@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -48,18 +50,21 @@ func setupTestServer(t *testing.T, passcode string) (*Server, *httptest.Server) 
 	_ = os.WriteFile(filepath.Join(webDir, "index.html"), []byte("<!doctype html><html><body>slop-duel</body></html>"), 0644)
 
 	srv := &Server{
-		cat:          cat,
-		decks:        store,
-		accounts:     acctStore,
-		coach:        coach.NewFromEnv(cat),
-		pvp:          mgr,
-		passcode:     passcode,
-		webDir:       webDir,
-		scriptsDir:   "../../data/scripts",
-		loginLimiter: newIPRateLimiter(10, 5*time.Minute),
-		upgrader: websocket.Upgrader{
-			CheckOrigin: func(r *http.Request) bool { return true },
-		},
+		cat:             cat,
+		decks:           store,
+		accounts:        acctStore,
+		coach:           coach.NewFromEnv(cat),
+		pvp:             mgr,
+		passcode:        passcode,
+		webDir:          webDir,
+		scriptsDir:      "../../data/scripts",
+		loginLimiter:    newIPRateLimiter(10, 5*time.Minute),
+		unlockLimiter:   newIPRateLimiter(10, 5*time.Minute),
+		registerLimiter: newIPRateLimiter(10, 10*time.Minute),
+		coachLimiter:    newIPRateLimiter(20, 10*time.Minute),
+	}
+	srv.upgrader = websocket.Upgrader{
+		CheckOrigin: srv.checkWSOrigin,
 	}
 	mgr.OnMatchComplete = srv.recordPvPMatchComplete
 	ts := httptest.NewServer(srv.routes())
@@ -513,5 +518,225 @@ func TestGoogleOAuthMockFlow(t *testing.T) {
 	cbExisting.Body.Close()
 	if cbExisting.Header.Get("Location") != "/" || findCookie(cbExisting.Cookies(), sessionCookieName) == nil {
 		t.Fatalf("expected existing Google user to re-login without allowlist, got loc=%q", cbExisting.Header.Get("Location"))
+	}
+}
+
+func TestDeleteAuthMeEndpoint(t *testing.T) {
+	srv, ts := setupTestServer(t, "secret-gate")
+	ownerCookie := &http.Cookie{Name: "slop_duel_auth", Value: srv.cookieToken()}
+
+	// 1. Unauthenticated DELETE /api/auth/me -> 401
+	req, _ := http.NewRequest(http.MethodDelete, ts.URL+"/api/auth/me", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("unauth delete: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for unauth DELETE /api/auth/me, got %d", resp.StatusCode)
+	}
+
+	// 2. Register user and save favorites
+	req, _ = http.NewRequest(http.MethodPost, ts.URL+"/api/auth/register", strings.NewReader(`{"username":"deleteme","display_name":"Delete Me","password":"password123"}`))
+	req.AddCookie(ownerCookie)
+	regResp, err := http.DefaultClient.Do(req)
+	if err != nil || regResp.StatusCode != http.StatusOK {
+		t.Fatalf("register: status=%d err=%v", regResp.StatusCode, err)
+	}
+	sessCookie := findCookie(regResp.Cookies(), sessionCookieName)
+	regResp.Body.Close()
+	if sessCookie == nil {
+		t.Fatalf("missing session cookie")
+	}
+
+	// 3. DELETE /api/auth/me -> 200, clears cookie, deletes user & sessions
+	req, _ = http.NewRequest(http.MethodDelete, ts.URL+"/api/auth/me", nil)
+	req.AddCookie(sessCookie)
+	delResp, err := http.DefaultClient.Do(req)
+	if err != nil || delResp.StatusCode != http.StatusOK {
+		t.Fatalf("DELETE /api/auth/me: status=%d err=%v", delResp.StatusCode, err)
+	}
+	cleared := findCookie(delResp.Cookies(), sessionCookieName)
+	delResp.Body.Close()
+	if cleared == nil || cleared.MaxAge >= 0 {
+		t.Fatalf("expected cleared session cookie (MaxAge < 0), got %+v", cleared)
+	}
+
+	// 4. Subsequent GET /api/stats/me with old session cookie -> 401
+	req, _ = http.NewRequest(http.MethodGet, ts.URL+"/api/stats/me", nil)
+	req.AddCookie(sessCookie)
+	meResp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("stats/me after delete: %v", err)
+	}
+	meResp.Body.Close()
+	if meResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 after account deletion, got %d", meResp.StatusCode)
+	}
+
+	// 5. Login with deleted account -> 401
+	loginResp, err := http.Post(ts.URL+"/api/auth/login", "application/json", strings.NewReader(`{"username":"deleteme","password":"password123"}`))
+	if err != nil {
+		t.Fatalf("login after delete: %v", err)
+	}
+	loginResp.Body.Close()
+	if loginResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for login of deleted user, got %d", loginResp.StatusCode)
+	}
+}
+
+func TestEnsureArtValidationCachingAndSecurityHardening(t *testing.T) {
+	srv, ts := setupTestServer(t, "secret-gate")
+	ownerCookie := &http.Cookie{Name: "slop_duel_auth", Value: srv.cookieToken()}
+
+	// 1. EnsureArt rejects unknown card IDs without touching remote network
+	if _, err := srv.cat.EnsureArt(context.Background(), 999999999, "small"); err == nil {
+		t.Fatalf("expected error for unknown card ID 999999999")
+	}
+
+	// 2. EnsureArt respects canceled context immediately
+	canceledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := srv.cat.EnsureArt(canceledCtx, 89631139, "small"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled from EnsureArt, got %v", err)
+	}
+
+	// 3. Cached ListArchetypes returns non-empty copy (mutation-safe)
+	archs1 := srv.cat.ListArchetypes()
+	if len(archs1) == 0 {
+		t.Fatalf("expected preloaded archetypes")
+	}
+	origFirst := archs1[0]
+	archs1[0] = "MUTATED"
+	archs2 := srv.cat.ListArchetypes()
+	if archs2[0] != origFirst {
+		t.Fatalf("ListArchetypes returned aliased slice")
+	}
+
+	// 4. Cache-Control headers on /api/archetypes, /api/cards/{id}, /assets/*, /index.html
+	req, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/archetypes", nil)
+	req.AddCookie(ownerCookie)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/archetypes: status=%d err=%v", resp.StatusCode, err)
+	}
+	resp.Body.Close()
+	if got := resp.Header.Get("Cache-Control"); got != "private, max-age=86400" {
+		t.Fatalf("expected Cache-Control private, max-age=86400 on /api/archetypes, got %q", got)
+	}
+
+	req, _ = http.NewRequest(http.MethodGet, ts.URL+"/api/cards/89631139", nil)
+	req.AddCookie(ownerCookie)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/cards/89631139: status=%d err=%v", resp.StatusCode, err)
+	}
+	resp.Body.Close()
+	if got := resp.Header.Get("Cache-Control"); got != "private, max-age=86400" {
+		t.Fatalf("expected Cache-Control private, max-age=86400 on /api/cards/89631139, got %q", got)
+	}
+
+	_ = os.MkdirAll(filepath.Join(srv.webDir, "assets"), 0o755)
+	_ = os.WriteFile(filepath.Join(srv.webDir, "assets", "app-abc123.js"), []byte("console.log(1);"), 0o644)
+	req, _ = http.NewRequest(http.MethodGet, ts.URL+"/assets/app-abc123.js", nil)
+	req.AddCookie(ownerCookie)
+	resp, _ = http.DefaultClient.Do(req)
+	resp.Body.Close()
+	if got := resp.Header.Get("Cache-Control"); got != "public, max-age=31536000, immutable" {
+		t.Fatalf("expected immutable Cache-Control on /assets/*, got %q", got)
+	}
+
+	req, _ = http.NewRequest(http.MethodGet, ts.URL+"/", nil)
+	req.AddCookie(ownerCookie)
+	resp, _ = http.DefaultClient.Do(req)
+	resp.Body.Close()
+	if got := resp.Header.Get("Cache-Control"); got != "no-cache" {
+		t.Fatalf("expected no-cache on /, got %q", got)
+	}
+
+	// 5. /unlock HTML removes autofocus and uses neutral simulator copy
+	unlockResp, err := http.Get(ts.URL + "/unlock")
+	if err != nil {
+		t.Fatalf("GET /unlock: %v", err)
+	}
+	var unlockHTML bytes.Buffer
+	_, _ = unlockHTML.ReadFrom(unlockResp.Body)
+	unlockResp.Body.Close()
+	if strings.Contains(unlockHTML.String(), "autofocus") {
+		t.Fatalf("/unlock HTML must not include autofocus attribute")
+	}
+	if !strings.Contains(unlockHTML.String(), "Privater Trading-Card Simulator (YGO-DUEL)") {
+		t.Fatalf("/unlock HTML missing updated neutral simulator subtitle")
+	}
+
+	// 6. WebSocket Origin check
+	srv.publicBaseURL = "https://duel.slopgranate.de"
+	mkReq := func(host, origin string) *http.Request {
+		r := httptest.NewRequest(http.MethodGet, "http://"+host+"/api/duel/ws", nil)
+		r.Host = host
+		if origin != "" {
+			r.Header.Set("Origin", origin)
+		}
+		return r
+	}
+	if !srv.checkWSOrigin(mkReq("duel.slopgranate.de", "")) {
+		t.Fatalf("expected empty Origin to be allowed")
+	}
+	if !srv.checkWSOrigin(mkReq("duel.slopgranate.de", "https://duel.slopgranate.de")) {
+		t.Fatalf("expected same-host Origin to be allowed")
+	}
+	if !srv.checkWSOrigin(mkReq("127.0.0.1:8002", "https://duel.slopgranate.de")) {
+		t.Fatalf("expected PUBLIC_BASE_URL Origin to be allowed")
+	}
+	if !srv.checkWSOrigin(mkReq("duel.slopgranate.de", "http://localhost:5173")) {
+		t.Fatalf("expected localhost dev Origin to be allowed")
+	}
+	if srv.checkWSOrigin(mkReq("duel.slopgranate.de", "https://evil.example")) {
+		t.Fatalf("expected foreign Origin https://evil.example to be rejected")
+	}
+
+	// 7. POST /unlock rate limiting
+	noRedirect := &http.Client{
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	for i := 0; i < 10; i++ {
+		r, _ := http.NewRequest(http.MethodPost, ts.URL+"/unlock", strings.NewReader("passcode=wrong"))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("X-Forwarded-For", "198.51.100.77")
+		res, _ := noRedirect.Do(r)
+		res.Body.Close()
+		if res.StatusCode != http.StatusSeeOther {
+			t.Fatalf("unlock attempt %d: expected 303, got %d", i+1, res.StatusCode)
+		}
+	}
+	r, _ := http.NewRequest(http.MethodPost, ts.URL+"/unlock", strings.NewReader("passcode=secret-gate"))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set("X-Forwarded-For", "198.51.100.77")
+	resLimited, _ := noRedirect.Do(r)
+	resLimited.Body.Close()
+	if resLimited.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 on /unlock after 10 failed attempts, got %d", resLimited.StatusCode)
+	}
+
+	// 8. Coach rate limiting (20 req / 10 min per IP)
+	for i := 0; i < 20; i++ {
+		r, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/coach/card-tldr", strings.NewReader(`{"card_id":0}`))
+		r.AddCookie(ownerCookie)
+		r.Header.Set("X-Forwarded-For", "198.51.100.88")
+		res, _ := http.DefaultClient.Do(r)
+		res.Body.Close()
+		if res.StatusCode == http.StatusTooManyRequests {
+			t.Fatalf("coach attempt %d unexpectedly rate limited", i+1)
+		}
+	}
+	r, _ = http.NewRequest(http.MethodPost, ts.URL+"/api/coach/card-tldr", strings.NewReader(`{"card_id":0}`))
+	r.AddCookie(ownerCookie)
+	r.Header.Set("X-Forwarded-For", "198.51.100.88")
+	coachLimited, _ := http.DefaultClient.Do(r)
+	coachLimited.Body.Close()
+	if coachLimited.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 on /api/coach/card-tldr after 20 requests, got %d", coachLimited.StatusCode)
 	}
 }

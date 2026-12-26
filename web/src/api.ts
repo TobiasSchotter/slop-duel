@@ -11,6 +11,24 @@ import {
   UserStats,
 } from './types';
 
+const cardCache = new Map<number, CardMeta>();
+let archPromise: Promise<string[]> | null = null;
+
+async function extractApiError(res: Response): Promise<string> {
+  const raw = await res.text().catch(() => '');
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed.error === 'string' && parsed.error.trim()) {
+        return parsed.error.trim();
+      }
+    } catch {
+      return raw.trim();
+    }
+  }
+  return `HTTP ${res.status}`;
+}
+
 export async function fetchHealth(): Promise<{ ok: boolean; cards: number; coach_enabled: boolean }> {
   const res = await fetch('/api/health');
   return res.json();
@@ -28,13 +46,13 @@ export async function saveDeck(deck: Partial<Deck>): Promise<Deck> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(deck),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await extractApiError(res));
   return res.json();
 }
 
 export async function deleteDeck(id: string): Promise<void> {
   const res = await fetch(`/api/decks/${encodeURIComponent(id)}`, { method: 'DELETE' });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await extractApiError(res));
 }
 
 export async function importYDK(name: string, ydk: string): Promise<Deck> {
@@ -43,27 +61,35 @@ export async function importYDK(name: string, ydk: string): Promise<Deck> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, ydk }),
   });
-  if (!res.ok) throw new Error(await res.text());
+  if (!res.ok) throw new Error(await extractApiError(res));
   return res.json();
 }
 
-export async function searchCards(params: {
-  q?: string;
-  category?: string;
-  subtype?: string;
-  archetype?: string;
-  attribute?: string;
-  level?: string;
-  min_atk?: string;
-  limit?: number;
-  offset?: number;
-}): Promise<{ total: number; cards: CardMeta[] }> {
+export async function searchCards(
+  params: {
+    q?: string;
+    category?: string;
+    subtype?: string;
+    archetype?: string;
+    attribute?: string;
+    level?: string;
+    min_atk?: string;
+    limit?: number;
+    offset?: number;
+  },
+  signal?: AbortSignal,
+): Promise<{ total: number; cards: CardMeta[] }> {
   const qs = new URLSearchParams();
   Object.entries(params).forEach(([k, v]) => {
     if (v !== undefined && v !== '' && v !== 0) qs.set(k, String(v));
   });
-  const res = await fetch(`/api/cards/search?${qs.toString()}`);
-  return res.json();
+  const res = await fetch(`/api/cards/search?${qs.toString()}`, { signal });
+  if (!res.ok) throw new Error(await extractApiError(res));
+  const data: { total: number; cards: CardMeta[] } = await res.json();
+  for (const c of data.cards || []) {
+    cardCache.set(c.id, c);
+  }
+  return data;
 }
 
 export async function searchDeclarableCards(
@@ -79,10 +105,12 @@ export async function searchDeclarableCards(
   });
   if (!res.ok) return [];
   const data = await res.json();
-  return data.cards || [];
+  const cards: CardMeta[] = data.cards || [];
+  for (const c of cards) {
+    cardCache.set(c.id, c);
+  }
+  return cards;
 }
-
-const cardCache = new Map<number, CardMeta>();
 
 export async function fetchCard(id: number): Promise<CardMeta | null> {
   if (!id) return null;
@@ -119,9 +147,19 @@ export async function fetchCardsBatch(ids: number[]): Promise<Record<number, Car
 }
 
 export async function fetchArchetypes(): Promise<string[]> {
-  const res = await fetch('/api/archetypes');
-  const data = await res.json();
-  return data.archetypes || [];
+  if (!archPromise) {
+    archPromise = fetch('/api/archetypes')
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then((data) => (Array.isArray(data.archetypes) ? data.archetypes : []))
+      .catch((err) => {
+        archPromise = null;
+        throw err;
+      });
+  }
+  return archPromise;
 }
 
 export async function askCoach(lang: Lang, state: BoardState, question = ''): Promise<{ enabled: boolean; advice: string }> {
@@ -244,6 +282,11 @@ export async function loginLocalAccount(req: {
 
 export async function logoutAccount(): Promise<void> {
   await fetch('/api/auth/logout', { method: 'POST' });
+}
+
+export async function deleteMyAccount(): Promise<void> {
+  const res = await fetch('/api/auth/me', { method: 'DELETE' });
+  if (!res.ok) throw new Error(await extractApiError(res));
 }
 
 export async function fetchMyStats(): Promise<{

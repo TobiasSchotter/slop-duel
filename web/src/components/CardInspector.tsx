@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Loader2, Sparkles } from 'lucide-react';
 import { askCardTLDR, fetchCard } from '../api';
 import { t } from '../i18n';
-import { GlossaryTerm, parseCardBullets, tokenizePSCT } from '../psct';
+import { GlossaryTerm, parseCardBullets, TextSegment, tokenizePSCT } from '../psct';
 import { getCardRarity, isFoilEnabled } from '../rarity';
 import { attrLabel, cardArtUrl, CardMeta, cardTypeLabel, CardView, isExtraDeckCard, Lang, TYPE } from '../types';
 
@@ -18,13 +18,17 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
   const [meta, setMeta] = useState<CardMeta | null>(null);
   const [activeTerm, setActiveTerm] = useState<GlossaryTerm | null>(null);
   const [zoomOpen, setZoomOpen] = useState(false);
-  const [textMode, setTextMode] = useState<'short' | 'full'>(() =>
-    localStorage.getItem('slop_duel_card_text_mode') === 'full' ? 'full' : 'short',
-  );
+  const [textMode, setTextMode] = useState<'short' | 'full'>(() => {
+    try {
+      return localStorage.getItem('slop_duel_card_text_mode') === 'full' ? 'full' : 'short';
+    } catch {
+      return 'short';
+    }
+  });
   const [aiTldr, setAiTldr] = useState<string>('');
   const [aiLoading, setAiLoading] = useState(false);
   const [foilOn, setFoilOn] = useState(() => isFoilEnabled());
-  const [tilt, setTilt] = useState({ rx: 0, ry: 0, mx: 50, my: 50 });
+  const imgWrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const sync = () => setFoilOn(isFoilEnabled());
@@ -34,7 +38,11 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
 
   const switchMode = (m: 'short' | 'full') => {
     setTextMode(m);
-    localStorage.setItem('slop_duel_card_text_mode', m);
+    try {
+      localStorage.setItem('slop_duel_card_text_mode', m);
+    } catch {
+      // ignore storage errors
+    }
   };
 
   useEffect(() => {
@@ -80,6 +88,33 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
     }
   };
 
+  const desc = useMemo(() => {
+    if (!meta) return '';
+    return lang === 'de' ? meta.desc_de || meta.desc_en : meta.desc_en || meta.desc_de;
+  }, [meta, lang]);
+
+  const isPendulum = meta ? (meta.type & TYPE.PENDULUM) !== 0 : false;
+  const isNormalLore = meta ? (meta.type & TYPE.NORMAL) !== 0 && !isPendulum : false;
+  const isExtra = meta ? isExtraDeckCard(meta.type) : false;
+
+  const segments = useMemo<TextSegment[]>(() => {
+    if (!desc) return [];
+    return beginnerHelp ? tokenizePSCT(desc, lang) : [{ text: desc }];
+  }, [desc, beginnerHelp, lang]);
+
+  const bullets = useMemo(() => {
+    if (!desc || isNormalLore) return [];
+    return parseCardBullets(desc, isExtra).map((b) => ({
+      ...b,
+      conditionSegments: b.condition
+        ? beginnerHelp
+          ? tokenizePSCT(b.condition, lang)
+          : [{ text: b.condition }]
+        : null,
+      bodySegments: beginnerHelp ? tokenizePSCT(b.body, lang) : [{ text: b.body }],
+    }));
+  }, [desc, isNormalLore, isExtra, beginnerHelp, lang]);
+
   if (!cardId || !meta) {
     return (
       <div className="flex flex-col items-center justify-center h-full text-center p-4 text-slate-400 text-sm gap-3">
@@ -102,22 +137,16 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
 
   const name = lang === 'de' ? meta.name_de || meta.name_en : meta.name_en || meta.name_de;
   const subName = lang === 'de' && meta.name_en && meta.name_en !== meta.name_de ? meta.name_en : '';
-  const desc = lang === 'de' ? meta.desc_de || meta.desc_en : meta.desc_en || meta.desc_de;
   const isMonster = (meta.type & TYPE.MONSTER) !== 0;
   const isLink = (meta.type & TYPE.LINK) !== 0;
   const isXyz = (meta.type & TYPE.XYZ) !== 0;
-  const isPendulum = (meta.type & TYPE.PENDULUM) !== 0;
 
   const atk = liveCard && liveCard.code === meta.id && liveCard.attack !== undefined ? liveCard.attack : meta.atk;
   const def = liveCard && liveCard.code === meta.id && liveCard.defense !== undefined ? liveCard.defense : meta.def;
-  const isNormalLore = (meta.type & TYPE.NORMAL) !== 0 && !isPendulum;
   const rarity = getCardRarity(meta.id, meta.type);
-  const segments = beginnerHelp ? tokenizePSCT(desc, lang) : [{ text: desc }];
-  const bullets = isNormalLore ? [] : parseCardBullets(desc, isExtraDeckCard(meta.type));
 
-  const renderInteractiveText = (raw: string) => {
-    const segs = beginnerHelp ? tokenizePSCT(raw, lang) : [{ text: raw }];
-    return segs.map((seg, i) =>
+  const renderSegments = (segs: TextSegment[]) =>
+    segs.map((seg, i) =>
       seg.term ? (
         <button
           key={i}
@@ -133,11 +162,10 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
         <React.Fragment key={i}>{seg.text}</React.Fragment>
       ),
     );
-  };
 
   return (
     <div className="flex flex-col h-full overflow-y-auto p-3 gap-3 text-sm">
-      {/* Compact side-by-side full card scan (click to zoom!) + German metadata so long text fits without scrolling */}
+      {/* Compact side-by-side card preview (small cached art = instant paint; full scan in zoom lightbox!) */}
       <div className="flex gap-3 items-start">
         <button
           type="button"
@@ -146,10 +174,11 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
           title={lang === 'de' ? 'Klicken zum Vergrößern (3D-Holo-Ansicht)' : 'Click to zoom (3D Holo view)'}
         >
           <img
-            src={cardArtUrl(meta.id, 'full')}
+            src={cardArtUrl(meta.id, 'small')}
             alt={name}
             className="w-full aspect-[59/86] object-cover block"
             loading="lazy"
+            decoding="async"
           />
           {foilOn && <span className={`foil-overlay ${rarity.foilClass}`} />}
           <span className="opacity-0 group-hover:opacity-100 absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-obsidian/85 text-[9px] text-gold font-bold transition z-10">
@@ -195,7 +224,7 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
               )}
               {isPendulum && (
                 <span className="px-1.5 py-0.5 rounded bg-emerald-950/70 text-emerald-300 border border-emerald-700/40 font-semibold">
-                  Pendel {meta.lscale}/{meta.rscale}
+                  {lang === 'de' ? 'Pendel' : 'Pendulum'} {meta.lscale}/{meta.rscale}
                 </span>
               )}
             </div>
@@ -220,7 +249,7 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
           )}
           {liveCard?.overlays && liveCard.overlays.length > 0 && (
             <div className="text-[11px] text-amber-300">
-              Xyz-Material: {liveCard.overlays.length}
+              {lang === 'de' ? 'Xyz-Material' : 'Xyz Material'}: {liveCard.overlays.length}
             </div>
           )}
         </div>
@@ -320,14 +349,14 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
                   {lang === 'de' ? b.labelDE : b.labelEN}
                 </span>
                 <div className="min-w-0 flex-1 space-y-0.5">
-                  {b.condition && (
+                  {b.conditionSegments && (
                     <div className="text-[11px] text-slate-400">
-                      {renderInteractiveText(b.condition)}
+                      {renderSegments(b.conditionSegments)}
                     </div>
                   )}
                   <div className={b.tag === 'limit' ? 'text-slate-400' : 'text-slate-100'}>
-                    {b.condition ? '→ ' : ''}
-                    {renderInteractiveText(b.body)}
+                    {b.conditionSegments ? '→ ' : ''}
+                    {renderSegments(b.bodySegments)}
                   </div>
                 </div>
               </div>
@@ -340,22 +369,7 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
             isNormalLore ? 'italic text-amber-100/85' : 'text-slate-200'
           }`}
         >
-          {segments.map((seg, i) =>
-            seg.term ? (
-              <button
-                key={i}
-                type="button"
-                onMouseEnter={() => setActiveTerm(seg.term!)}
-                onClick={() => setActiveTerm(activeTerm?.key === seg.term!.key ? null : seg.term!)}
-                className="inline px-0.5 rounded bg-cyan-950/80 hover:bg-cyan-900/90 text-cyan-300 border-b border-dashed border-cyan-400 font-medium transition cursor-help text-left"
-                title={lang === 'de' ? seg.term.titleDE : seg.term.titleEN}
-              >
-                {seg.text}
-              </button>
-            ) : (
-              <React.Fragment key={i}>{seg.text}</React.Fragment>
-            ),
-          )}
+          {renderSegments(segments)}
         </div>
       )}
 
@@ -395,19 +409,34 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
           onClick={() => setZoomOpen(false)}
         >
           <div
+            ref={imgWrapRef}
             onClick={(e) => e.stopPropagation()}
             onMouseMove={(e) => {
-              const r = e.currentTarget.getBoundingClientRect();
+              const el = imgWrapRef.current;
+              if (!el) return;
+              const r = el.getBoundingClientRect();
               const x = (e.clientX - r.left) / r.width;
               const y = (e.clientY - r.top) / r.height;
-              setTilt({ rx: (0.5 - y) * 18, ry: (x - 0.5) * 18, mx: x * 100, my: y * 100 });
+              const rx = (0.5 - y) * 18;
+              const ry = (x - 0.5) * 18;
+              el.style.transition = 'transform 0.05s linear';
+              el.style.transform = `perspective(900px) rotateX(${rx}deg) rotateY(${ry}deg)`;
+              el.style.setProperty('--mx', `${x * 100}%`);
+              el.style.setProperty('--my', `${y * 100}%`);
             }}
-            onMouseLeave={() => setTilt({ rx: 0, ry: 0, mx: 50, my: 50 })}
+            onMouseLeave={() => {
+              const el = imgWrapRef.current;
+              if (!el) return;
+              el.style.transition = 'transform 0.35s ease-out';
+              el.style.transform = 'perspective(900px) rotateX(0deg) rotateY(0deg)';
+              el.style.setProperty('--mx', '50%');
+              el.style.setProperty('--my', '50%');
+            }}
             style={{
-              transform: `perspective(900px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
-              transition: tilt.rx === 0 && tilt.ry === 0 ? 'transform 0.35s ease-out' : 'transform 0.05s linear',
-              ['--mx' as string]: `${tilt.mx}%`,
-              ['--my' as string]: `${tilt.my}%`,
+              transform: 'perspective(900px) rotateX(0deg) rotateY(0deg)',
+              transition: 'transform 0.35s ease-out',
+              ['--mx' as string]: '50%',
+              ['--my' as string]: '50%',
             }}
             className="relative rounded-2xl overflow-hidden border-2 border-gold/70 shadow-[0_25px_70px_rgba(0,0,0,0.8)]"
           >

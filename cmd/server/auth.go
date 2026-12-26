@@ -29,12 +29,13 @@ const (
 	defaultGoogleUserinfoURL = "https://openidconnect.googleapis.com/v1/userinfo"
 )
 
-// ipRateLimiter tracks failed login attempts per IP over a sliding window.
+// ipRateLimiter tracks attempts per IP over a sliding window with periodic stale-IP sweeping.
 type ipRateLimiter struct {
 	mu          sync.Mutex
 	attempts    map[string][]time.Time
 	maxAttempts int
 	window      time.Duration
+	lastSweep   time.Time
 }
 
 func newIPRateLimiter(maxAttempts int, window time.Duration) *ipRateLimiter {
@@ -42,7 +43,29 @@ func newIPRateLimiter(maxAttempts int, window time.Duration) *ipRateLimiter {
 		attempts:    make(map[string][]time.Time),
 		maxAttempts: maxAttempts,
 		window:      window,
+		lastSweep:   time.Now(),
 	}
+}
+
+func (l *ipRateLimiter) sweepLocked(now time.Time) {
+	if now.Sub(l.lastSweep) < l.window && len(l.attempts) < 1024 {
+		return
+	}
+	cutoff := now.Add(-l.window)
+	for ip, list := range l.attempts {
+		kept := list[:0]
+		for _, ts := range list {
+			if ts.After(cutoff) {
+				kept = append(kept, ts)
+			}
+		}
+		if len(kept) == 0 {
+			delete(l.attempts, ip)
+		} else {
+			l.attempts[ip] = kept
+		}
+	}
+	l.lastSweep = now
 }
 
 func (l *ipRateLimiter) pruneLocked(ip string, now time.Time) []time.Time {
@@ -68,7 +91,9 @@ func (l *ipRateLimiter) Allow(ip string) bool {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	kept := l.pruneLocked(ip, time.Now())
+	now := time.Now()
+	l.sweepLocked(now)
+	kept := l.pruneLocked(ip, now)
 	return len(kept) < l.maxAttempts
 }
 
@@ -79,8 +104,26 @@ func (l *ipRateLimiter) RecordFailure(ip string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
+	l.sweepLocked(now)
 	kept := l.pruneLocked(ip, now)
 	l.attempts[ip] = append(kept, now)
+}
+
+// Take atomically checks the rate limit and records an attempt if allowed.
+func (l *ipRateLimiter) Take(ip string) bool {
+	if l == nil {
+		return true
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now()
+	l.sweepLocked(now)
+	kept := l.pruneLocked(ip, now)
+	if len(kept) >= l.maxAttempts {
+		return false
+	}
+	l.attempts[ip] = append(kept, now)
+	return true
 }
 
 func (l *ipRateLimiter) Reset(ip string) {
@@ -250,6 +293,10 @@ func (s *Server) handleAuthRegister(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "accounts disabled"})
 		return
 	}
+	if !s.registerLimiter.Take(clientIP(r)) {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "Zu viele Registrierungsversuche. Bitte warte kurz."})
+		return
+	}
 	// Anti-spam gate: require passcode/session auth OR invited PvP guest cookie when passcode is set
 	if !s.isAuthed(r) && !s.hasGuestCookie(r) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": "Registrierung nur mit Zugangscode oder PvP-Einladung möglich"})
@@ -328,6 +375,29 @@ func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
 		if c, err := r.Cookie(sessionCookieName); err == nil && c.Value != "" {
 			_ = s.accounts.DeleteSession(c.Value)
 		}
+	}
+	s.clearSessionCookie(w, r)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleAuthDeleteMe(w http.ResponseWriter, r *http.Request) {
+	if s.accounts == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "accounts disabled"})
+		return
+	}
+	u := s.currentUser(r)
+	if u == nil {
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Anmeldung erforderlich"})
+		return
+	}
+	if err := s.accounts.DeleteUser(u.ID); err != nil {
+		if errors.Is(err, accounts.ErrUserNotFound) {
+			s.clearSessionCookie(w, r)
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Konto konnte nicht gelöscht werden"})
+		return
 	}
 	s.clearSessionCookie(w, r)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -587,6 +657,8 @@ func (s *Server) renderUnlockHTML(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Query().Get("err") {
 	case "1":
 		errMsg = `<p class="err">Falscher Zugangscode / Invalid passcode</p>`
+	case "rate_limit":
+		errMsg = `<p class="err">Zu viele Versuche. Bitte warte 5 Minuten.</p>`
 	case "google_denied":
 		errMsg = `<p class="err">Dieses Google-Konto ist noch nicht freigeschaltet. Bitte zuerst einmal mit dem Zugangscode anmelden oder über einen PvP-Einladungslink beitreten.</p>`
 	case "google_failed":
@@ -663,5 +735,5 @@ button{width:100%%;padding:12px;border-radius:10px;border:0;background:linear-gr
 .acct{margin-top:16px;border-top:1px solid #263352;padding-top:12px;}
 .acct summary{cursor:pointer;color:#94a3b8;font-size:13px;user-select:none;text-align:center;}
 .acct-form{margin-top:12px;}
-</style></head><body><div class="card"><h1>YGO-DUEL</h1><p>Privater Yu-Gi-Oh! Simulator — Zugangscode eingeben</p>%s<form method="POST" action="/unlock"><input name="passcode" type="password" placeholder="Passcode" autofocus required><button type="submit">Freischalten</button></form>%s%s</div></body></html>`, errMsg, googleBlock, accountBlock)
+</style></head><body><div class="card"><h1>YGO-DUEL</h1><p>Privater Trading-Card Simulator (YGO-DUEL) — Zugangscode eingeben</p>%s<form method="POST" action="/unlock"><input name="passcode" type="password" placeholder="Passcode" required><button type="submit">Freischalten</button></form>%s%s</div></body></html>`, errMsg, googleBlock, accountBlock)
 }
