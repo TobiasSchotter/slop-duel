@@ -1542,21 +1542,11 @@ export const DuelArena: React.FC<Props> = ({
                             )}
                           </div>
                           <span className="font-mono text-slate-400">
-                            Zug {item.turn} • {item.time}
+                            {t('turn', lang)} {item.turn} • {item.time}
                           </span>
                         </div>
-                        <div className="text-[11px] font-bold text-gold leading-snug">{item.q}</div>
-                        <div className="text-slate-100 whitespace-pre-wrap leading-relaxed">
-                          {item.a.split(/(\*\*[^*]+\*\*)/g).map((seg, si) =>
-                            seg.startsWith('**') && seg.endsWith('**') ? (
-                              <strong key={si} className="text-gold font-bold">
-                                {seg.slice(2, -2)}
-                              </strong>
-                            ) : (
-                              <React.Fragment key={si}>{seg}</React.Fragment>
-                            ),
-                          )}
-                        </div>
+                        <div className="text-[11px] font-bold text-slate-300 leading-snug">{item.q}</div>
+                        <CoachAdviceView text={item.a} />
                       </div>
                     );
                   })
@@ -1843,7 +1833,7 @@ export const DuelArena: React.FC<Props> = ({
                       <div className="text-[10px] text-slate-400">
                         #{item.id} • {t('turn', lang)} {item.turn} • {item.time}
                       </div>
-                      <div className="text-cyan-200 font-semibold whitespace-pre-wrap leading-relaxed">{item.a}</div>
+                      <CoachAdviceView text={item.a} />
                     </div>
                   ))}
                 </div>
@@ -1900,6 +1890,98 @@ export const DuelArena: React.FC<Props> = ({
           </div>
         </div>
       )}
+    </div>
+  );
+};
+
+const renderBoldInline = (txt: string) =>
+  txt.split(/(\*\*[^*]+\*\*)/g).map((seg, i) =>
+    seg.startsWith('**') && seg.endsWith('**') ? (
+      <strong key={i} className="text-gold font-extrabold">
+        {seg.slice(2, -2)}
+      </strong>
+    ) : (
+      <React.Fragment key={i}>{seg}</React.Fragment>
+    ),
+  );
+
+/** Renders KI-Coach responses as crisp numbered step cards + highlighted Plan / Alternative / Tip callouts. */
+const CoachAdviceView: React.FC<{ text: string }> = ({ text }) => {
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  return (
+    <div className="space-y-1.5 text-xs leading-snug">
+      {lines.map((raw, idx) => {
+        // Strip leading markdown bullets if combined with numbered steps
+        const clean = raw.replace(/^[-•]\s*/, '');
+
+        // Numbered step: "1. ...", "2) ..."
+        const stepMatch = clean.match(/^(\d+)[.)]\s+(.*)$/);
+        if (stepMatch) {
+          return (
+            <div
+              key={idx}
+              className="flex items-start gap-2 rounded-lg bg-obsidian/85 border border-cyan-500/35 px-2.5 py-2 shadow-sm"
+            >
+              <span className="shrink-0 w-5 h-5 rounded-full bg-amber-500 text-obsidian font-black text-[11px] flex items-center justify-center mt-0.5 shadow">
+                {stepMatch[1]}
+              </span>
+              <div className="min-w-0 flex-1 text-slate-100 leading-relaxed">
+                {renderBoldInline(stepMatch[2])}
+              </div>
+            </div>
+          );
+        }
+
+        // Labeled callout: Plan:, Situation:, Alternative:, Tipp:/Tip:, Empfehlung:
+        const labelMatch = clean.match(/^\*{0,2}(Plan|Situation|Was passiert gerade\??|Empfehlung|Bester Zug|Best Move|Alternative|Tipp|Tip)\*{0,2}:?\s*(.*)$/i);
+        if (labelMatch) {
+          const tag = labelMatch[1].replace(/\?$/, '');
+          const body = labelMatch[2].trim();
+          const low = tag.toLowerCase();
+          if (low === 'tipp' || low === 'tip') {
+            return (
+              <div
+                key={idx}
+                className="rounded-lg bg-amber-950/40 border border-gold/40 px-2.5 py-1.5 text-[11px] text-amber-100"
+              >
+                <span className="font-black uppercase text-[10px] text-gold mr-1.5">{tag}:</span>
+                {renderBoldInline(body)}
+              </div>
+            );
+          }
+          if (low === 'alternative') {
+            return (
+              <div
+                key={idx}
+                className="rounded-lg bg-purple-950/35 border border-purple-400/40 px-2.5 py-1.5 text-[11px] text-purple-100"
+              >
+                <span className="font-black uppercase text-[10px] text-purple-300 mr-1.5">{tag}:</span>
+                {renderBoldInline(body)}
+              </div>
+            );
+          }
+          return (
+            <div
+              key={idx}
+              className="rounded-lg bg-cyan-950/50 border border-cyan-500/30 px-2.5 py-1.5 text-cyan-100"
+            >
+              <span className="font-black uppercase text-[10px] text-cyan-300 mr-1.5">{tag}:</span>
+              {renderBoldInline(body)}
+            </div>
+          );
+        }
+
+        // Plain fallback line
+        return (
+          <div key={idx} className="text-slate-200 px-0.5 leading-relaxed">
+            {renderBoldInline(clean)}
+          </div>
+        );
+      })}
     </div>
   );
 };

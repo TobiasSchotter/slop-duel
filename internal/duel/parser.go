@@ -550,11 +550,10 @@ func ApplySelectHint(cat *catalog.Catalog, p *Prompt, hintDesc uint64) {
 		if txt == "" {
 			return
 		}
-		if p.EffectText == "" {
-			p.EffectText = txt
-		}
 		if p.Kind == "card" || p.Kind == "place" {
 			p.TitleDE = txt
+		} else if p.EffectText == "" {
+			p.EffectText = txt
 		}
 	}
 }
