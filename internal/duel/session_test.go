@@ -255,4 +255,30 @@ func TestHumanAttackEnemyMonsterTarget(t *testing.T) {
 		}
 	}
 	t.Logf("Attack resolved cleanly! Turn=%d Phase=%s LP=[%d,%d]", st.Turn, st.PhaseName, st.Players[0].LP, st.Players[1].LP)
+
+	// Verify deterministic Resume / Restore (surviving browser reload & server restart!)
+	if st.Resume == nil || len(st.Resume.Steps) == 0 {
+		t.Fatalf("expected non-empty Resume state on active duel")
+	}
+	bot2 := ai.New(cat, "normal", st.Resume.Seed)
+	sess2, err := duel.NewSession(cat, bot2, duel.Config{
+		PlayerDeckMain: p0Deck,
+		BotDeckMain:    p1Deck,
+		Format:         st.Resume.Format,
+		Difficulty:     st.Resume.Difficulty,
+		Speed:          st.Resume.Speed,
+		ChainMode:      st.Resume.ChainMode,
+		Seed:           st.Resume.Seed,
+		ScriptsDir:     "../../data/scripts",
+	})
+	if err != nil {
+		t.Fatalf("new restore session: %v", err)
+	}
+	defer sess2.Close()
+	restored := sess2.Restore(st.Resume.Steps, st.Resume.Checkpoints)
+	if restored.Turn != st.Turn || restored.Players[0].LP != st.Players[0].LP || restored.Players[1].LP != st.Players[1].LP {
+		t.Fatalf("restored state mismatch: got T%d LP=%d/%d want T%d LP=%d/%d",
+			restored.Turn, restored.Players[0].LP, restored.Players[1].LP,
+			st.Turn, st.Players[0].LP, st.Players[1].LP)
+	}
 }

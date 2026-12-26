@@ -66,6 +66,24 @@ type LogEntry struct {
 	TextEN   string `json:"text_en"`
 }
 
+// ResumeStep stores a single deterministic ocgcore response for seamless reload/reconnect recovery.
+type ResumeStep struct {
+	Player uint8  `json:"p"`
+	Resp   []byte `json:"r"`
+}
+
+// ResumeState holds the tiny deterministic replay log needed to restore an active duel
+// across browser reloads and Docker server restarts!
+type ResumeState struct {
+	Seed        uint64       `json:"seed"`
+	Format      string       `json:"format"`
+	Difficulty  string       `json:"difficulty"`
+	Speed       string       `json:"speed"`
+	ChainMode   string       `json:"chain_mode"`
+	Steps       []ResumeStep `json:"steps"`
+	Checkpoints []int        `json:"checkpoints"`
+}
+
 // BoardState is the full synchronized state pushed to the UI over WebSocket.
 type BoardState struct {
 	Turn        int             `json:"turn"`
@@ -88,6 +106,7 @@ type BoardState struct {
 	BotNoteEN   string          `json:"bot_note_en,omitempty"`
 	LastEvent   *LogEntry       `json:"last_event,omitempty"`
 	RecentLogs  []LogEntry      `json:"recent_logs"`
+	Resume      *ResumeState    `json:"resume,omitempty"`
 }
 
 // ---------------- Interactive Prompts ----------------

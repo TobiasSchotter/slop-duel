@@ -250,6 +250,14 @@ func (s *Session) PumpToNextStop() BoardState {
 }
 
 func (s *Session) pumpLocked() {
+	s.pumpInternalLocked(true)
+}
+
+func (s *Session) pumpReplayLocked() {
+	s.pumpInternalLocked(false)
+}
+
+func (s *Session) pumpInternalLocked(autoPass bool) {
 	if s.duel == nil || s.winner != nil {
 		return
 	}
@@ -289,47 +297,41 @@ func (s *Session) pumpLocked() {
 		}
 
 		if gotPrompt != nil {
-			// NEVER surface an empty MSG_SELECT_CHAIN (ocgcore emits cnt=0 for PvP bluff timing windows)
-			if gotPrompt.Kind == "chain" && len(gotPrompt.Activates) == 0 {
-				resp := ocgcore.RespInt32(-1)
-				s.history = append(s.history, recordedStep{player: gotPrompt.Player, resp: resp})
-				s.duel.SetResponse(resp)
-				continue
-			}
-			// Smart human Chain handling:
-			// - "off": auto-pass all optional chains
-			// - "auto": auto-pass non-triggered priority checks on your own turn when no chain is active
-			//   (prevents nagging right after your own summon or draw phase when you have a random Quick-Play!)
-			if !s.cfg.BotControlsBoth && gotPrompt.Player == 0 && gotPrompt.Kind == "chain" && !gotPrompt.Forced {
-				if s.chainMode == "off" {
+			if autoPass {
+				// NEVER surface an empty MSG_SELECT_CHAIN (ocgcore emits cnt=0 for PvP bluff timing windows)
+				if gotPrompt.Kind == "chain" && len(gotPrompt.Activates) == 0 {
 					resp := ocgcore.RespInt32(-1)
-					s.history = append(s.history, recordedStep{player: 0, resp: resp})
+					s.history = append(s.history, recordedStep{player: gotPrompt.Player, resp: resp})
 					s.duel.SetResponse(resp)
 					continue
 				}
-				if s.chainMode == "auto" {
-					// Never prompt the human to chain to their OWN card on top of the chain in AUTO mode
-					if len(s.chain) > 0 && s.chain[len(s.chain)-1].Controller == 0 {
+				// Smart human Chain handling:
+				if !s.cfg.BotControlsBoth && gotPrompt.Player == 0 && gotPrompt.Kind == "chain" && !gotPrompt.Forced {
+					if s.chainMode == "off" {
 						resp := ocgcore.RespInt32(-1)
 						s.history = append(s.history, recordedStep{player: 0, resp: resp})
 						s.duel.SetResponse(resp)
 						continue
 					}
-					// On your own turn, if the Bot hasn't chained anything and no trigger fired,
-					// NEVER nag with Quick-Play spells (like Book of Moon during your own attacks!).
-					// You can already activate them freely from MP1/MP2/BP idle prompts, or switch Chain: ON.
-					if len(s.chain) == 0 && gotPrompt.SpeCount == 0 && s.turnPlayer == 0 {
-						resp := ocgcore.RespInt32(-1)
-						s.history = append(s.history, recordedStep{player: 0, resp: resp})
-						s.duel.SetResponse(resp)
-						continue
-					}
-					// On the Bot's turn, also skip passive Draw/Standby priority windows when no chain/trigger fired
-					if len(s.chain) == 0 && gotPrompt.SpeCount == 0 && s.turnPlayer == 1 && (s.phase == ocgcore.PhaseDraw || s.phase == ocgcore.PhaseStandby) {
-						resp := ocgcore.RespInt32(-1)
-						s.history = append(s.history, recordedStep{player: 0, resp: resp})
-						s.duel.SetResponse(resp)
-						continue
+					if s.chainMode == "auto" {
+						if len(s.chain) > 0 && s.chain[len(s.chain)-1].Controller == 0 {
+							resp := ocgcore.RespInt32(-1)
+							s.history = append(s.history, recordedStep{player: 0, resp: resp})
+							s.duel.SetResponse(resp)
+							continue
+						}
+						if len(s.chain) == 0 && gotPrompt.SpeCount == 0 && s.turnPlayer == 0 {
+							resp := ocgcore.RespInt32(-1)
+							s.history = append(s.history, recordedStep{player: 0, resp: resp})
+							s.duel.SetResponse(resp)
+							continue
+						}
+						if len(s.chain) == 0 && gotPrompt.SpeCount == 0 && s.turnPlayer == 1 && (s.phase == ocgcore.PhaseDraw || s.phase == ocgcore.PhaseStandby) {
+							resp := ocgcore.RespInt32(-1)
+							s.history = append(s.history, recordedStep{player: 0, resp: resp})
+							s.duel.SetResponse(resp)
+							continue
+						}
 					}
 				}
 			}
@@ -434,7 +436,7 @@ func (s *Session) Undo() (BoardState, error) {
 	if err := s.initDuel(); err != nil {
 		return s.snapshotLocked(), err
 	}
-	s.pumpLocked()
+	s.pumpReplayLocked()
 
 	for _, step := range replaySteps {
 		if s.winner != nil || s.prompt == nil {
@@ -442,11 +444,35 @@ func (s *Session) Undo() (BoardState, error) {
 		}
 		s.prompt = nil
 		s.duel.SetResponse(step.resp)
-		s.pumpLocked()
+		s.pumpReplayLocked()
 	}
 
 	s.addLog("info", 0, "Zug rückgängig gemacht (Übungs-Undo).", "Undid last move (Practice Undo).")
 	return s.snapshotLocked(), nil
+}
+
+// Restore replays a saved deterministic history (from browser localStorage) to seamlessly
+// resume an active duel after a browser reload or server restart!
+func (s *Session) Restore(steps []ResumeStep, checkpoints []int) BoardState {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.history = make([]recordedStep, 0, len(steps))
+	s.humanCheckpoints = append([]int(nil), checkpoints...)
+	s.pumpReplayLocked()
+
+	for _, step := range steps {
+		if s.winner != nil || s.prompt == nil {
+			break
+		}
+		resp := append([]byte(nil), step.Resp...)
+		s.history = append(s.history, recordedStep{player: step.Player, resp: resp})
+		s.prompt = nil
+		s.duel.SetResponse(resp)
+		s.pumpReplayLocked()
+	}
+
+	return s.snapshotLocked()
 }
 
 func (s *Session) Snapshot() BoardState {
@@ -825,6 +851,23 @@ func (s *Session) snapshotLocked() BoardState {
 	logsCopy := make([]LogEntry, len(s.logs))
 	copy(logsCopy, s.logs)
 
+	var resume *ResumeState
+	if s.winner == nil {
+		rSteps := make([]ResumeStep, len(s.history))
+		for i, h := range s.history {
+			rSteps[i] = ResumeStep{Player: h.player, Resp: h.resp}
+		}
+		resume = &ResumeState{
+			Seed:        s.cfg.Seed,
+			Format:      s.cfg.Format,
+			Difficulty:  s.cfg.Difficulty,
+			Speed:       s.speed,
+			ChainMode:   s.chainMode,
+			Steps:       rSteps,
+			Checkpoints: append([]int(nil), s.humanCheckpoints...),
+		}
+	}
+
 	bs := BoardState{
 		Turn:        s.turn,
 		TurnPlayer:  s.turnPlayer,
@@ -845,6 +888,7 @@ func (s *Session) snapshotLocked() BoardState {
 		BotNoteEN:   s.botNoteEN,
 		LastEvent:   s.lastEvent,
 		RecentLogs:  logsCopy,
+		Resume:      resume,
 	}
 
 	if s.duel == nil {

@@ -377,15 +377,16 @@ func (s *Server) handleCoachExplain(w http.ResponseWriter, r *http.Request) {
 // ---------------- WebSocket Duel Handler ----------------
 
 type wsClientMsg struct {
-	Type           string              `json:"type"` // start, action, undo, settings, step, surrender
-	PlayerDeckID   string              `json:"player_deck_id,omitempty"`
-	BotDeckID      string              `json:"bot_deck_id,omitempty"`
-	Format         string              `json:"format,omitempty"`
-	Difficulty     string              `json:"difficulty,omitempty"`
-	Speed          string              `json:"speed,omitempty"`
-	ChainMode      string              `json:"chain_mode,omitempty"`
-	Paused         *bool               `json:"paused,omitempty"`
-	Action         *duel.ActionRequest `json:"action,omitempty"`
+	Type         string              `json:"type"` // start, resume, action, undo, settings, step, surrender
+	PlayerDeckID string              `json:"player_deck_id,omitempty"`
+	BotDeckID    string              `json:"bot_deck_id,omitempty"`
+	Format       string              `json:"format,omitempty"`
+	Difficulty   string              `json:"difficulty,omitempty"`
+	Speed        string              `json:"speed,omitempty"`
+	ChainMode    string              `json:"chain_mode,omitempty"`
+	Paused       *bool               `json:"paused,omitempty"`
+	Action       *duel.ActionRequest `json:"action,omitempty"`
+	Resume       *duel.ResumeState   `json:"resume,omitempty"`
 }
 
 func (s *Server) handleDuelWS(w http.ResponseWriter, r *http.Request) {
@@ -530,6 +531,48 @@ func (s *Server) handleDuelWS(w http.ResponseWriter, r *http.Request) {
 			}
 			sess = newSess
 			st := sess.PumpToNextStop()
+			sendState(st)
+			if sess.NeedsBotStep() {
+				startBotLoop(sess)
+			}
+
+		case "resume":
+			if msg.Resume == nil || msg.Resume.Seed == 0 {
+				sendErr("Ungültiger Wiederherstellungs-Status")
+				continue
+			}
+			stopBotLoop()
+			if sess != nil {
+				sess.Close()
+				sess = nil
+			}
+			pDeck, ok := s.decks.Get(msg.PlayerDeckID)
+			if !ok {
+				pDeck = decks.CuratedDecks()[0]
+			}
+			bDeck, ok := s.decks.Get(msg.BotDeckID)
+			if !ok {
+				bDeck = decks.CuratedDecks()[1]
+			}
+			bot := ai.New(s.cat, msg.Resume.Difficulty, msg.Resume.Seed)
+			newSess, err := duel.NewSession(s.cat, bot, duel.Config{
+				PlayerDeckMain:  pDeck.Main,
+				PlayerDeckExtra: pDeck.Extra,
+				BotDeckMain:     bDeck.Main,
+				BotDeckExtra:    bDeck.Extra,
+				Format:          msg.Resume.Format,
+				Difficulty:      msg.Resume.Difficulty,
+				Speed:           msg.Resume.Speed,
+				ChainMode:       msg.Resume.ChainMode,
+				Seed:            msg.Resume.Seed,
+				ScriptsDir:      s.scriptsDir,
+			})
+			if err != nil {
+				sendErr("Duell-Wiederherstellung fehlgeschlagen: " + err.Error())
+				continue
+			}
+			sess = newSess
+			st := sess.Restore(msg.Resume.Steps, msg.Resume.Checkpoints)
 			sendState(st)
 			if sess.NeedsBotStep() {
 				startBotLoop(sess)

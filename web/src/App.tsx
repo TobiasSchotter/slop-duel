@@ -7,9 +7,39 @@ import { DuelLaunchConfig, Lobby } from './components/Lobby';
 import { HumanActionPayload } from './components/PromptModal';
 import { Regelbuch } from './components/Regelbuch';
 import { t } from './i18n';
-import { BoardState, Deck, Lang } from './types';
+import { BoardState, Deck, Lang, ResumeState } from './types';
 
 type Tab = 'duel' | 'decks' | 'rules';
+const SAVED_DUEL_KEY = 'slop_duel_saved_session_v1';
+
+interface SavedDuel {
+  config: DuelLaunchConfig;
+  resume: ResumeState;
+}
+
+function loadSavedDuel(): SavedDuel | null {
+  try {
+    const raw = localStorage.getItem(SAVED_DUEL_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SavedDuel;
+    if (parsed?.config && parsed?.resume?.seed) return parsed;
+  } catch {
+    // ignore corrupt storage
+  }
+  return null;
+}
+
+function saveDuelSnapshot(config: DuelLaunchConfig, resume?: ResumeState) {
+  try {
+    if (!resume) {
+      localStorage.removeItem(SAVED_DUEL_KEY);
+    } else {
+      localStorage.setItem(SAVED_DUEL_KEY, JSON.stringify({ config, resume }));
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 class UIErrorBoundary extends React.Component<
   { onReset: () => void; children: React.ReactNode },
@@ -58,6 +88,7 @@ export const App: React.FC = () => {
   const [toast, setToast] = useState<string>('');
 
   const wsRef = useRef<WebSocket | null>(null);
+  const lastConfigRef = useRef<DuelLaunchConfig | null>(null);
 
   const loadDecks = useCallback(() => {
     fetchDecks().then(setDecks).catch(() => {});
@@ -71,6 +102,15 @@ export const App: React.FC = () => {
       })
       .catch(() => {});
   }, [loadDecks]);
+
+  // Automatically restore an active duel seamlessly after a browser refresh (Cmd+Shift+R) or deploy!
+  useEffect(() => {
+    const saved = loadSavedDuel();
+    if (saved) {
+      resumeDuel(saved.config, saved.resume);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -131,8 +171,9 @@ export const App: React.FC = () => {
     }
   };
 
-  const startDuel = (cfg: DuelLaunchConfig) => {
+  const connectDuelWS = (cfg: DuelLaunchConfig, initPayload: Record<string, unknown>) => {
     setLastConfig(cfg);
+    lastConfigRef.current = cfg;
     setWsDisconnected(false);
     wsRef.current?.close();
 
@@ -142,17 +183,7 @@ export const App: React.FC = () => {
 
     ws.onopen = () => {
       setWsDisconnected(false);
-      ws.send(
-        JSON.stringify({
-          type: 'start',
-          player_deck_id: cfg.playerDeckId,
-          bot_deck_id: cfg.botDeckId,
-          difficulty: cfg.difficulty,
-          format: cfg.format,
-          speed: cfg.speed,
-          chain_mode: 'auto',
-        }),
-      );
+      ws.send(JSON.stringify(initPayload));
       setTab('duel');
     };
 
@@ -160,7 +191,13 @@ export const App: React.FC = () => {
       try {
         const msg = JSON.parse(ev.data);
         if (msg.type === 'state' && msg.state) {
-          setDuelState(msg.state);
+          const st: BoardState = msg.state;
+          setDuelState(st);
+          if (st.winner != null) {
+            saveDuelSnapshot(cfg, undefined);
+          } else if (st.resume && lastConfigRef.current) {
+            saveDuelSnapshot(lastConfigRef.current, st.resume);
+          }
         } else if (msg.type === 'error' && msg.error) {
           showToast(msg.error);
         }
@@ -181,6 +218,28 @@ export const App: React.FC = () => {
     };
   };
 
+  const startDuel = (cfg: DuelLaunchConfig) => {
+    saveDuelSnapshot(cfg, undefined);
+    connectDuelWS(cfg, {
+      type: 'start',
+      player_deck_id: cfg.playerDeckId,
+      bot_deck_id: cfg.botDeckId,
+      difficulty: cfg.difficulty,
+      format: cfg.format,
+      speed: cfg.speed,
+      chain_mode: 'auto',
+    });
+  };
+
+  const resumeDuel = (cfg: DuelLaunchConfig, resume: ResumeState) => {
+    connectDuelWS(cfg, {
+      type: 'resume',
+      player_deck_id: cfg.playerDeckId,
+      bot_deck_id: cfg.botDeckId,
+      resume,
+    });
+  };
+
   const handleAction = (action: HumanActionPayload) => {
     sendWS({ type: 'action', action });
   };
@@ -189,6 +248,7 @@ export const App: React.FC = () => {
     const ws = wsRef.current;
     wsRef.current = null;
     ws?.close();
+    localStorage.removeItem(SAVED_DUEL_KEY);
     setWsDisconnected(false);
     setDuelState(null);
     setTab('duel');
@@ -244,26 +304,28 @@ export const App: React.FC = () => {
         </div>
       </header>
 
-      {/* Disconnected Banner (prevents silent clicks if server restarted) */}
+      {/* Disconnected Banner with 1-Click Seamless Resume! */}
       {wsDisconnected && duelState && (
         <div className="px-4 py-2 bg-rose-950 border-b border-rose-500 text-rose-100 text-xs font-bold flex flex-wrap items-center justify-between gap-2">
           <span>
             {lang === 'de'
-              ? 'Verbindung zum Duell-Server getrennt (z. B. nach Server-Update). Klicks werden erst nach Neustart wieder verarbeitet.'
-              : 'Disconnected from duel server (e.g. after server restart). Reload or start a new duel to continue.'}
+              ? 'Verbindung kurz getrennt (z. B. nach Server-Update) — dein Spielstand ist gesichert!'
+              : 'Connection interrupted (e.g. after server update) — your duel progress is saved!'}
           </span>
           <div className="flex items-center gap-2">
-            <button
-              onClick={() => lastConfig && startDuel(lastConfig)}
-              className="px-3 py-1 rounded-lg bg-amber-500 text-obsidian font-extrabold text-xs"
-            >
-              {lang === 'de' ? 'Neues Duell starten' : 'Start Fresh Duel'}
-            </button>
+            {lastConfig && duelState.resume && (
+              <button
+                onClick={() => resumeDuel(lastConfig, duelState.resume!)}
+                className="px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-obsidian font-extrabold text-xs"
+              >
+                {lang === 'de' ? 'Duell fortsetzen' : 'Resume Duel'}
+              </button>
+            )}
             <button
               onClick={() => window.location.reload()}
-              className="px-3 py-1 rounded-lg bg-slate-800 border border-rose-400/50 text-white text-xs"
+              className="px-3 py-1 rounded-lg bg-amber-500 text-obsidian font-extrabold text-xs"
             >
-              {lang === 'de' ? 'Seite neu laden' : 'Reload Page'}
+              {lang === 'de' ? 'Neu laden & fortsetzen' : 'Reload & Resume'}
             </button>
           </div>
         </div>

@@ -173,6 +173,16 @@ export interface Prompt {
   numbers?: number[];
 }
 
+export interface ResumeState {
+  seed: number;
+  format: string;
+  difficulty: string;
+  speed: string;
+  chain_mode: string;
+  steps: { p: number; r: string }[];
+  checkpoints: number[];
+}
+
 export interface BoardState {
   turn: number;
   turn_player: number;
@@ -194,6 +204,7 @@ export interface BoardState {
   bot_note_en?: string;
   last_event?: LogEntry;
   recent_logs?: LogEntry[];
+  resume?: ResumeState;
 }
 
 // Engine constants matching internal/ocgcore/constants.go
