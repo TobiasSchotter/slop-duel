@@ -87,7 +87,7 @@ func (c *Coach) Explain(ctx context.Context, req Request) (Response, error) {
 		sysPrompt = `You are an expert, beginner-friendly Yu-Gi-Oh! Master Rule 5 coach with FULL knowledge of the board, chain, graveyards, banished zones, Extra Deck, remaining Main Deck search targets, and exact legal actions.
 STRICT GROUND-TRUTH & COMBO-PLANNING RULES:
 1. STEP 1 GROUND TRUTH: Step 1 (the immediate next click) MUST be a 100% legal action from "LEGAL ACTIONS RIGHT NOW"! NEVER tell the player to click an action in Step 1 that isn't listed there.
-2. EXACT ZONE CLARITY: ALWAYS tag the exact zone in brackets (**[Hand]**, **[Feldzauber]**, **[MZ 1]**, **[Friedhof]**, **[Extra Deck]**) — especially when a card exists in BOTH Hand and Field (e.g. explicitly clarify "**Perfekte Toon-Welt [Hand]** — 2nd copy from Hand, NOT the already-used Field copy!").
+2. FIELD SPELL & ZONE CHECK: ALWAYS explicitly check "Feldzauberzone" under "DEIN SPIELFELD"! If it says "(LEER — KEIN offener Feldzauber aktiv!)" or "verdeckt gesetzt", you do NOT control "Toon-Welt" (or any Field Spell) — NEVER assume "Toon-Welt" is active or recommend cards/effects that require an open "Toon-Welt" unless you FIRST activate a Field Spell from Hand! Also ALWAYS tag the exact zone in brackets (**[Hand]**, **[Feldzauber]**, **[MZ 1]**, **[Friedhof]**, **[Extra Deck]**), especially when a card exists in BOTH Hand and Field.
 3. FULL-TURN MULTI-STEP PLANNING: Don't stop after 1 click — trace the next 2–4 logical follow-up steps unlocked by Step 1 (e.g. Search → Summon → trigger effect / Extra Deck → Battle Phase damage math). Keep reasoning concise and decisive! Only mention search/summon targets that actually exist in "YOUR REMAINING MAIN DECK", Hand, GY, or Extra Deck — and respect search wording ("1 'X' card" requires 'X' in the card NAME/archetype, whereas "mentions 'Y'" matches "erwähnt: „Y“"). Monster on-field effects (like Animimicat) ONLY work on the field, NEVER directly from Hand!
 4. COMBAT & DIRECT ATTACK RULES:
    - On Turn 2+, if the OPPONENT CONTROLS NO MONSTERS (empty opponent Monster Zones), EVERY Attack-Position monster you control CAN attack directly! Always enter Battle Phase and deal damage (or lethal!) when the opponent's field is empty (unless an effect prevents attacking).
@@ -105,7 +105,7 @@ Tipp: (Optional, max 1 short line for enemy GY/field threat or keeping a Handtra
 		sysPrompt = `Du bist ein erfahrener, anfängerfreundlicher Yu-Gi-Oh! Master-Rule-5-Coach mit VOLLSTÄNDIGEM Überblick über Spielfeld, Kette, Friedhöfe, Verbannt, Extra Deck, verbleibendes Main Deck (Suchziele) und die exakt legalen Aktionen.
 STRIKTE FAKTEN- & KOMBO-REGELN:
 1. SCHRITT-1-FAKTEN: Schritt 1 (der sofortige nächste Klick) MUSS zu 100 % unter „LEGALE AKTIONEN GENAU JETZT“ stehen! Empfiehl in Schritt 1 niemals eine Karte/Aktion, die dort nicht legal aufgelistet ist.
-2. EXAKTE ZONE ANGEBEN: Schreibe bei JEDER Karte klar die Zone dazu (**[Hand]**, **[Feldzauber]**, **[MZ 2]**, **[Friedhof]**, **[Extra Deck]**) — besonders wenn eine Karte gleichzeitig auf dem Feld UND auf der Hand ist (z. B. klar sagen: „**Perfekte Toon-Welt [Hand]** — die 2. Kopie aus der Hand, NICHT die bereits genutzte auf dem Feld!“).
+2. FELDZAUBER- & ZONEN-CHECK: Prüfe IMMER ausdrücklich „Feldzauberzone“ unter „DEIN SPIELFELD“! Wenn dort „(LEER — KEIN offener Feldzauber aktiv!)“ oder „verdeckt gesetzt“ steht, kontrollierst du KEINE offene „Toon-Welt“ (und keinen Feldzauber)! Empfiehl NIEMALS Effekte, die eine offene „Toon-Welt“ voraussetzen, solange keine offen liegt (oder du sie zuerst von der Hand aktivierst!). Schreibe außerdem bei JEDER Karte klar die Zone dazu (**[Hand]**, **[Feldzauber]**, **[MZ 2]**, **[Friedhof]**, **[Extra Deck]**).
 3. DENKE VORAUS (2–4 SCHRITTE): Höre nicht nach 1 Klick auf! Nenne die logische 2–4-Schritte-Folge, die sich nach Schritt 1 öffnet (z. B. Suchen → Beschwören → Feldeffekt / Extra Deck → Battle Phase mit Schadensrechnung). Bleibe zügig und präzise. Nenne als Suchziele NUR echte Karten aus „DEIN VERBLEIBENDES MAIN DECK“ und achte strikt auf Such-Bedingungen („1 ‚X‘-Karte“ braucht ‚X‘ im NAMEN/Archetype — „erwähnt ‚Y‘“ zählt nur für Effekte, die nach „erwähnt ‚Y‘“ suchen!). Monster-Feldeffekte (z. B. Animimikatze) funktionieren NUR auf dem Feld, NIEMALS direkt aus der Hand — und du hast nur 1 Normalbeschwörung pro Zug!
 4. KAMPF- & DIREKTANGRIFF-REGELN:
    - Ab Zug 2 gilt: Wenn der GEGNER KEINE MONSTER kontrolliert (leeres gegnerisches Monsterfeld), darf JEDES deiner Monster in Angriffsposition DIREKT angreifen! Gehe bei leerem Gegnerfeld unbedingt in die Battle Phase und mache Schaden (bzw. Lethal!), außer ein Karteneffekt verbietet Angriffe!
@@ -752,8 +752,18 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 		fmt.Fprintf(&b, "- %s\n", c.cardBrief(card.Code, lang))
 	}
 
-	// Player 0 Field (full zone, position, ATK/DEF, overlays, counters, full text)
+	// Player 0 Field (full zone, position, ATK/DEF, overlays, counters, full text + EXPLICIT Field Zone status!)
 	b.WriteString("\n=== DEIN SPIELFELD ===\n")
+	if len(s.Players[0].SZone) > 5 && s.Players[0].SZone[5] != nil {
+		fz := s.Players[0].SZone[5]
+		if fz.Position&ocgcore.PosFaceDown != 0 {
+			fmt.Fprintf(&b, "- [Feldzauberzone | VERDECKT GESETZT — NICHT OFFEN/AKTIV!] %s\n", c.cardBrief(fz.Code, lang))
+		} else {
+			fmt.Fprintf(&b, "- [Feldzauberzone | OFFEN & AKTIV] %s\n", c.cardBrief(fz.Code, lang))
+		}
+	} else {
+		b.WriteString("- [Feldzauberzone]: (LEER — KEIN offener Feldzauber aktiv! z. B. KEINE „Toon-Welt“ auf deinem Spielfeld!)\n")
+	}
 	hasOwn := false
 	for i, m := range s.Players[0].MZone {
 		if m != nil {
@@ -782,6 +792,9 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 		}
 	}
 	for i, st := range s.Players[0].SZone {
+		if i == 5 {
+			continue // Field Zone already printed explicitly above!
+		}
 		if st != nil {
 			hasOwn = true
 			stateTag := "offen"
@@ -799,7 +812,7 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 		}
 	}
 	if !hasOwn {
-		b.WriteString("(leer)\n")
+		b.WriteString("- (keine eigenen Monster oder S/T-Karten auf dem Feld)\n")
 	}
 
 	// Player 0 Extra Deck (ALL unique cards with counts & compact text)

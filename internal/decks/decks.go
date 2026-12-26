@@ -443,7 +443,7 @@ func CuratedDecks() []Deck {
 			Difficulty:  "profi",
 			DescDE:      "Aktuelle Turnierliste von Giuseppe Mincione: Perfekte Toon-Welt, Lustiges finsteres Kaninchen, Animimikatze, Regenbogenbrücke Bifröst, Blauäugiger ultimativer Toon-Drache, Unterweltlerschmied & Dominus-Impuls.",
 			DescEN:      "Competitive Toon list by Giuseppe Mincione: Perfect Toon World, Funny Dark Rabbit, Comic Cat, Rainbow Bridge Bifrost, Blue-Eyes Toon Ultimate Dragon, Fiendsmith & Dominus Impulse.",
-			CoverCardID: 7293697,
+			CoverCardID: 71808988,
 			Main: []uint32{
 				45536531, 45536531, 45536531, // Lustiges finsteres Kaninchen
 				72921536, 72921536, 72921536, // Animimikatze
