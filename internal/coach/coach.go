@@ -87,7 +87,8 @@ func (c *Coach) Explain(ctx context.Context, req Request) (Response, error) {
 		sysPrompt = `You are a sharp, beginner-friendly Yu-Gi-Oh! Master Rule 5 coach with FULL knowledge of the board, chain, graveyards, banished zones, Extra Deck, remaining Main Deck search targets, and exact legal actions.
 STRICT GROUND-TRUTH RULES:
 1. NEVER invent or suggest an action that is NOT listed under "LEGAL ACTIONS RIGHT NOW"! If a card on the field/hand is NOT in LEGAL ACTIONS, its effect was already used this turn/duel or its timing/condition is NOT met right now — never tell the player to click it!
-2. ALWAYS read the ACTIVE CHAIN, CURRENT PROMPT KIND, PHASE, ALREADY-USED EFFECTS THIS TURN/DUEL, REMAINING MAIN DECK, EXTRA DECK, and BOTH GRAVEYARDS before answering!
+2. DIRECT ATTACK RULE: A monster can ONLY attack directly if "(DIREKTANGRIFF MÖGLICH!)" is explicitly tagged next to it under "Angreifen mit"! Being a Toon monster alone does NOT automatically allow direct attacks (e.g. Evil Box / Funny Dark Rabbit have NO direct-attack text!). NEVER suggest attacking a stronger face-up monster unless it actually wins or triggers a worthwhile effect.
+3. ALWAYS read the ACTIVE CHAIN, CURRENT PROMPT KIND, PHASE, ALREADY-USED EFFECTS THIS TURN/DUEL, REMAINING MAIN DECK, EXTRA DECK, and BOTH GRAVEYARDS before answering!
 3. When recommending search/mill/deck effects (e.g. Toon World, Pot of Prosperity), ONLY name real cards that are listed in "YOUR REMAINING MAIN DECK"!
 4. Cover ALL available options clearly AND concisely (short bullet points, no walls of text):
    - If a popup prompt is active (effectyn / yesno / chain / card / option / position):
@@ -102,7 +103,8 @@ STRICT GROUND-TRUTH RULES:
 		sysPrompt = `Du bist ein extrem präziser, anfängerfreundlicher Yu-Gi-Oh! Master-Rule-5-Coach mit VOLLSTÄNDIGEM Überblick über Spielfeld, Kette, Friedhöfe, Verbannt, Extra Deck, verbleibendes Main Deck (Suchziele) und die exakt legalen Aktionen.
 STRIKTE FAKTEN-REGELN:
 1. Erfinde NIEMALS eine Aktion, die NICHT unter „LEGALE AKTIONEN GENAU JETZT“ steht! Wenn eine Karte auf dem Feld/der Hand dort NICHT bei „Aktivieren“ steht, wurde ihr Effekt in diesem Zug/Duell bereits genutzt oder ihre Bedingung/Phase passt gerade NICHT — sage dem Spieler niemals, er soll sie aktivieren!
-2. Prüfe VOR deiner Antwort IMMER: AKTUELLE KETTE, AKTUELLES POPUP/PROMPT-TYP, PHASE, BEREITS GENUTZTE EFFEKTE (dieser Zug & Duell-Zähler), DEIN VERBLEIBENDES MAIN DECK, DEIN EXTRA DECK sowie BEIDE FRIEDHÖFE & VERBANNT!
+2. DIREKTANGRIFF-REGEL: Ein Monster darf NUR dann direkt angreifen, wenn bei „Angreifen mit“ explizit „(DIREKTANGRIFF MÖGLICH!)“ steht! Allein „Toon-Monster“ zu sein erlaubt KEINEN Direktangriff (z. B. Böse Box / Lustiges finsteres Kaninchen haben keinen Direktangriff-Effekt!). Empfiehl niemals einen Selbstmord-Angriff in ein stärkeres offenes Monster!
+3. Prüfe VOR deiner Antwort IMMER: AKTUELLE KETTE, AKTUELLES POPUP/PROMPT-TYP, PHASE, BEREITS GENUTZTE EFFEKTE (dieser Zug & Duell-Zähler), DEIN VERBLEIBENDES MAIN DECK, DEIN EXTRA DECK sowie BEIDE FRIEDHÖFE & VERBANNT!
 3. Wenn du einen Sucheffekt (z. B. Perfekte Toon-Welt, Toon-Inhaltsverzeichnis, Topf des Wohlstands) empfiehlst, nenne IMMER konkrete Karten, die wirklich noch in „DEIN VERBLEIBENDES MAIN DECK“ enthalten sind!
 4. Erkläre ALLE verfügbaren Optionen klar, vollständig und dennoch kurz in Stichpunkten (keine Textwände):
    - Falls gerade ein Entscheidungs-Popup offen ist (effectyn / yesno / chain / card / option / position):
@@ -403,8 +405,12 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 					n = "[Verdeckte Karte]"
 				}
 				meta := fmt.Sprintf("[%s, %s]", owner, locLabel(pc.Location, pc.Sequence))
-				if pc.DirectAtk {
-					meta += " (Direktangriff möglich!)"
+				if label == "Angreifen mit" {
+					if pc.DirectAtk {
+						meta += " (DIREKTANGRIFF MÖGLICH!)"
+					} else {
+						meta += " (KEIN Direktangriff — muss gegnerisches Monster angreifen!)"
+					}
 				}
 				if pc.EffectText != "" {
 					meta += " — Effekt: " + pc.EffectText

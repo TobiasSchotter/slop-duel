@@ -133,7 +133,7 @@ func ParsePrompt(cat *catalog.Catalog, m ocgcore.RawMessage) *Prompt {
 			code := r.U32()
 			con := r.U8()
 			loc := uint32(r.U8())
-			seq := uint32(r.U8())
+			seq := r.U32()
 			direct := r.U8() != 0
 			pc := mkCard(i, code, con, loc, seq, 0, 0)
 			pc.DirectAtk = direct
