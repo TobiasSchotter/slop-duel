@@ -93,6 +93,10 @@ STRICT GROUND-TRUTH & COMBO-PLANNING RULES:
    - READ the card texts in "YOUR REMAINING MAIN DECK" carefully! NEVER search a high-level Brick monster (e.g. Level 7–8+ boss like Blue-Eyes Toon Dragon) into your hand if your Deck has an engine starter/cheater (like Animimicat, Evil Box, Funny Dark Rabbit, etc.) that can Special Summon it directly from the Deck for free or build stronger disruption!
    - Do NOT waste a search on a middleman searcher (like Toon Table of Contents) when you can search the actual starter/disruption directly (unless you specifically need extra Spells in GY, Spell Counters, or deck thinning).
    - Always check Monster Level before recommending a Normal Summon (Level 5+ requires Tribute unless an effect changes that!). Only mention targets that actually exist in "YOUR REMAINING MAIN DECK", Hand, GY, or Extra Deck — and respect search wording ("1 'X' card" requires 'X' in NAME/archetype; "mentions 'Y'" matches "erwähnt: „Y“"). Monster on-field effects ONLY work on the field, NEVER from Hand!
+   - EXTRA-DECK / S&T-MONSTER ENGINES, GY BANISH EFFECTS, COLUMNS & ATTRIBUTE LOCKS:
+     * Some decks (e.g. Angelechy / Centur-Ion / Snake-Eye) have NO archetype Main Deck monsters — they Special Summon monsters directly from the Extra Deck and place Extra Deck monsters in the Spell & Trap Zone as Continuous Spells! Always check "If this card is placed in the Spell & Trap Zone as a Continuous Spell" triggers in the Extra Deck (e.g. placing Bastion -> auto-places Shatranga -> searches Trap; placing Destrier -> searches Spell; placing Castellan -> sends a GY-banish Spell/Trap to GY), and check GY banish effects (e.g. Foolish Burial Goods sending a Spell/Trap with a GY effect!).
+     * Use the shared board column labels ("Spalte 1" to "Spalte 5", left-to-right from your perspective; EMZ Left = Spalte 2, EMZ Right = Spalte 4) for column-dependent effects (adjacent column, same column, 2 columns away, Infinite Impermanence).
+     * Watch permanent Duel-long Attribute locks! E.g. activating Dominus Impulse from HAND locks you out of LIGHT/EARTH/WIND monster effects for the rest of the Duel — in a LIGHT deck (like Angelechy), SET Dominus Impulse on the field instead of activating it from hand unless you're finishing the game! (Dominus Purge locks DARK/WATER/FIRE, which is safe for LIGHT monsters.)
 4. COMBAT & DIRECT ATTACK RULES:
    - On Turn 2+, if the OPPONENT CONTROLS NO MONSTERS (empty opponent Monster Zones), EVERY Attack-Position monster you control CAN attack directly! Always enter Battle Phase and deal damage (or lethal!) when the opponent's field is empty (unless an effect prevents attacking).
    - If the opponent DOES control monsters, a monster can ONLY attack directly over them if its card text explicitly allows direct attacks (and in Battle Phase "(DIREKTANGRIFF MÖGLICH!)" is tagged). Being a Toon monster alone does NOT grant direct attacks!
@@ -115,6 +119,10 @@ STRIKTE FAKTEN- & KOMBO-REGELN:
    - LIES die Kartentexte unter „DEIN VERBLEIBENDES MAIN DECK“ genau! Suche NIEMALS ein hochstufiges Brick-Monster (z. B. Stufe-7/8-Bossmonster wie Blauäugiger Toon-Drache) auf die Hand, wenn dein Deck einen Engine-Starter / Beschwörer (z. B. Animimikatze, Böse Box, Lustiges finsteres Kaninchen) hat, der es kostenlos direkt aus dem Deck spezialbeschwört oder stärkere Disruption aufbaut!
    - Verschwende keine Suche für eine bloße Weiterleitungs-Suchkarte (wie Toon-Inhaltsverzeichnis), wenn du dein echtes Ziel direkt suchen kannst (außer du brauchst gezielt Zauber im Friedhof / Deck-Ausdünnung).
    - Prüfe vor jeder Normalbeschwörung IMMER die Monster-Stufe (Stufe 5+ braucht Tribut!). Nenne als Suchziele NUR echte Karten aus „DEIN VERBLEIBENDES MAIN DECK“ und achte strikt auf Such-Bedingungen („1 ‚X‘-Karte“ braucht ‚X‘ im NAMEN/Archetype — „erwähnt ‚Y‘“ zählt nur für Effekte, die nach „erwähnt ‚Y‘“ suchen!). Monster-Feldeffekte funktionieren NUR auf dem Feld, NIEMALS direkt aus der Hand — und du hast nur 1 Normalbeschwörung pro Zug!
+   - EXTRA-DECK-/S&T-ENGINES, FRIEDHOFS-VERBANNEFFEKTE, SPALTEN & EIGENSCHAFTS-SPERREN:
+     * Manche Decks (z. B. Engelechy / Centur-Ion / Schlangenauge) spielen kaum oder keine eigenen Main-Deck-Monster — sie beschwören Synchros/Monster direkt aus dem Extra Deck und legen sie als Permanente Zauber in die S/T-Zone! Prüfe IMMER die „Falls diese Karte in die S/T-Zone gelegt wird“-Effekte im Extra Deck (z. B. Engelechy Bastion in S/T -> legt Shatranga in S/T -> sucht Falle; Destrier -> sucht Zauber; Schlossvogt -> legt Karte mit Friedhofs-Verbanneffekt in den Friedhof) sowie Friedhofs-Verbanneffekte (z. B. Törichte Begräbnisbeigaben wirft gezielt Zauber/Fallen mit starkem Friedhofseffekt ab!).
+     * Nutze die gemeinsamen Spaltennummern („Spalte 1“ bis „Spalte 5“ von links nach rechts aus deiner Sicht; EMZ Links = Spalte 2, EMZ Rechts = Spalte 4) für spaltenabhängige Effekte (benachbarte Spalte, gleiche Spalte, 2 Spalten entfernt, Unendliche Unbeständigkeit).
+     * Achte streng auf dauerhafte Eigenschafts-Sperren fürs ganze Duell! Beispiel: Dominus-Impuls AUS DER HAND sperrt LICHT/ERDE/WIND für den Rest des Duells — bei LICHT-Decks (wie Engelechy!) Dominus-Impuls unbedingt VERDECKT SETZEN statt aus der Hand aktivieren! (Dominus-Säuberung sperrt FINSTERNIS/WASSER/FEUER und ist für LICHT-Monster sicher.)
 4. KAMPF- & DIREKTANGRIFF-REGELN:
    - Ab Zug 2 gilt: Wenn der GEGNER KEINE MONSTER kontrolliert (leeres gegnerisches Monsterfeld), darf JEDES deiner Monster in Angriffsposition DIREKT angreifen! Gehe bei leerem Gegnerfeld unbedingt in die Battle Phase und mache Schaden (bzw. Lethal!), außer ein Karteneffekt verbietet Angriffe!
    - Wenn der Gegner MONSTER kontrolliert, darf ein Monster NUR dann über sie hinweg direkt angreifen, wenn sein Kartentext das explizit erlaubt (und in der Battle Phase „(DIREKTANGRIFF MÖGLICH!)“ steht). Allein „Toon-Monster“ zu sein erlaubt KEINEN Direktangriff!
@@ -302,22 +310,55 @@ func decodePlaceMask(mask uint32) []string {
 		}
 	}
 	for i := uint(0); i < 5; i++ {
-		check(i, fmt.Sprintf("Eigene MZ %d", i+1))
+		check(i, fmt.Sprintf("Eigene MZ %d (Spalte %d)", i+1, i+1))
 	}
-	check(5, "EMZ Links")
-	check(6, "EMZ Rechts")
+	check(5, "EMZ Links (Spalte 2)")
+	check(6, "EMZ Rechts (Spalte 4)")
 	for i := uint(0); i < 5; i++ {
-		check(8+i, fmt.Sprintf("Eigene S/T %d", i+1))
+		check(8+i, fmt.Sprintf("Eigene S/T %d (Spalte %d)", i+1, i+1))
 	}
 	check(13, "Eigene Feldzauberzone")
 	for i := uint(0); i < 5; i++ {
-		check(16+i, fmt.Sprintf("Gegner MZ %d", i+1))
+		check(16+i, fmt.Sprintf("Gegner MZ %d (Spalte %d)", i+1, 5-i))
 	}
 	for i := uint(0); i < 5; i++ {
-		check(24+i, fmt.Sprintf("Gegner S/T %d", i+1))
+		check(24+i, fmt.Sprintf("Gegner S/T %d (Spalte %d)", i+1, 5-i))
 	}
 	check(29, "Gegner Feldzauberzone")
 	return open
+}
+
+// boardCol returns the shared left-to-right column number (1..5) from Player 0's perspective, or 0 if not in a column.
+func boardCol(controller uint8, loc uint32, seq uint32) int {
+	switch loc {
+	case ocgcore.LocationMZone:
+		if seq == 5 {
+			if controller == 0 {
+				return 2
+			}
+			return 4
+		}
+		if seq == 6 {
+			if controller == 0 {
+				return 4
+			}
+			return 2
+		}
+		if seq < 5 {
+			if controller == 0 {
+				return int(seq) + 1
+			}
+			return 5 - int(seq)
+		}
+	case ocgcore.LocationSZone:
+		if seq < 5 {
+			if controller == 0 {
+				return int(seq) + 1
+			}
+			return 5 - int(seq)
+		}
+	}
+	return 0
 }
 
 func (c *Coach) cardBrief(code uint32, lang string) string {
@@ -511,8 +552,8 @@ func (c *Coach) cardDeckEntry(code uint32, lang string) string {
 		return base
 	}
 	runes := []rune(desc)
-	if len(runes) > 260 {
-		desc = strings.TrimSpace(string(runes[:260])) + "…"
+	if len(runes) > 380 {
+		desc = strings.TrimSpace(string(runes[:380])) + "…"
 	}
 	return base + " — " + desc
 }
@@ -800,6 +841,7 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 		b.WriteString("- [Feldzauberzone]: (LEER — KEIN offener Feldzauber aktiv! z. B. KEINE „Toon-Welt“ auf deinem Spielfeld!)\n")
 	}
 	hasOwn := false
+	stMonsterCount := 0
 	for i, m := range s.Players[0].MZone {
 		if m != nil {
 			hasOwn = true
@@ -810,6 +852,9 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 				pos = "Offene DEF"
 			}
 			extras := ""
+			if col := boardCol(0, ocgcore.LocationMZone, uint32(i)); col > 0 {
+				extras += fmt.Sprintf(" | Spalte %d", col)
+			}
 			if len(m.Overlays) > 0 {
 				ovNames := make([]string, 0, len(m.Overlays))
 				for _, oc := range m.Overlays {
@@ -837,6 +882,15 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 				stateTag = "verdeckt gesetzt"
 			}
 			extras := ""
+			if col := boardCol(0, ocgcore.LocationSZone, uint32(i)); col > 0 {
+				extras += fmt.Sprintf(" | Spalte %d", col)
+			}
+			if st.Position&ocgcore.PosFaceDown == 0 {
+				if meta, ok := c.cat.Get(st.Code); ok && (meta.Type&ocgcore.TypeMonster != 0) {
+					stMonsterCount++
+					extras += " | Monsterkarte als Permanenter Zauber in S/T!"
+				}
+			}
 			if st.Counters > 0 {
 				extras += fmt.Sprintf(" | Zählmarken: %d", st.Counters)
 			}
@@ -846,20 +900,40 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 			fmt.Fprintf(&b, "- [%s | %s%s] %s\n", locLabel(ocgcore.LocationSZone, uint32(i)), stateTag, extras, c.cardBrief(st.Code, lang))
 		}
 	}
+	if stMonsterCount > 0 {
+		fmt.Fprintf(&b, "- (Hinweis: Aktuell liegen %d offene Monsterkarte(n) als Permanente Zauber in deiner S/T-Zone.)\n", stMonsterCount)
+	}
 	if !hasOwn {
 		b.WriteString("- (keine eigenen Monster oder S/T-Karten auf dem Feld)\n")
 	}
 
-	// Player 0 Extra Deck (ALL unique cards with counts & compact text)
+	// Player 0 Extra Deck (ALL unique cards with counts & full text)
 	if len(s.Players[0].Extra) > 0 {
 		b.WriteString("\n=== DEIN EXTRA DECK (ALLE verfügbaren Spezialmonster) ===\n")
 		c.writeGroupedCards(&b, s.Players[0].Extra, lang, true)
 	}
 
-	// Player 0 Graveyard & Banished (compact summary so prompt stays fast while GY effects remain visible)
+	// Player 0 Graveyard (include compact effect text so GY banish effects like Angelechy/Branded/Blue-Eyes are ALWAYS visible!)
 	if len(s.Players[0].Grave) > 0 {
-		b.WriteString("\n=== DEIN FRIEDHOF ===\n")
-		c.writeGroupedCards(&b, s.Players[0].Grave, lang, false)
+		b.WriteString("\n=== DEIN FRIEDHOF (inkl. Friedhofseffekte) ===\n")
+		var gyOrder []uint32
+		gyCounts := map[uint32]int{}
+		for _, gc := range s.Players[0].Grave {
+			if gc.Hidden || gc.Code == 0 {
+				continue
+			}
+			if gyCounts[gc.Code] == 0 {
+				gyOrder = append(gyOrder, gc.Code)
+			}
+			gyCounts[gc.Code]++
+		}
+		for _, code := range gyOrder {
+			prefix := ""
+			if gyCounts[code] > 1 {
+				prefix = fmt.Sprintf("%d× ", gyCounts[code])
+			}
+			fmt.Fprintf(&b, "- %s%s\n", prefix, c.cardDeckEntry(code, lang))
+		}
 	}
 	if len(s.Players[0].Banished) > 0 {
 		b.WriteString("\n=== DEINE VERBANNTEN KARTEN ===\n")
@@ -890,14 +964,18 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 	for i, m := range s.Players[1].MZone {
 		if m != nil {
 			hasOpp = true
+			colTag := ""
+			if col := boardCol(1, ocgcore.LocationMZone, uint32(i)); col > 0 {
+				colTag = fmt.Sprintf(" | Spalte %d", col)
+			}
 			if m.Hidden {
-				fmt.Fprintf(&b, "- [%s] Verdecktes Monster in Verteidigung\n", locLabel(ocgcore.LocationMZone, uint32(i)))
+				fmt.Fprintf(&b, "- [%s%s] Verdecktes Monster in Verteidigung\n", locLabel(ocgcore.LocationMZone, uint32(i)), colTag)
 			} else {
 				pos := "Offene ATK"
 				if m.Position&ocgcore.PosDefense != 0 {
 					pos = "Offene DEF"
 				}
-				extras := ""
+				extras := colTag
 				if len(m.Overlays) > 0 {
 					extras += fmt.Sprintf(" | Xyz-Material: %d", len(m.Overlays))
 				}
@@ -911,10 +989,14 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 	for i, st := range s.Players[1].SZone {
 		if st != nil {
 			hasOpp = true
+			colTag := ""
+			if col := boardCol(1, ocgcore.LocationSZone, uint32(i)); col > 0 {
+				colTag = fmt.Sprintf(" | Spalte %d", col)
+			}
 			if st.Hidden {
-				fmt.Fprintf(&b, "- [%s] Verdeckte gegnerische Zauber/Falle\n", locLabel(ocgcore.LocationSZone, uint32(i)))
+				fmt.Fprintf(&b, "- [%s%s] Verdeckte gegnerische Zauber/Falle\n", locLabel(ocgcore.LocationSZone, uint32(i)), colTag)
 			} else {
-				fmt.Fprintf(&b, "- [%s | offen] %s\n", locLabel(ocgcore.LocationSZone, uint32(i)), c.cardBrief(st.Code, lang))
+				fmt.Fprintf(&b, "- [%s | offen%s] %s\n", locLabel(ocgcore.LocationSZone, uint32(i)), colTag, c.cardBrief(st.Code, lang))
 			}
 		}
 	}

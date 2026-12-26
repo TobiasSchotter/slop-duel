@@ -750,6 +750,29 @@ func (c *Catalog) Search(p SearchParams) (SearchResult, error) {
 	return SearchResult{Total: total, Cards: cards}, nil
 }
 
+// prereleaseArtID maps ProjectIgnis beta/prerelease IDs to their official YGOPRODeck passcodes
+// so card artwork fetches and caches cleanly even before BabelCDB migrates the prerelease CDB.
+func prereleaseArtID(id uint32) uint32 {
+	switch id {
+	case 101402090:
+		return 50284408 // Angelechy Castellan
+	case 101402091:
+		return 86673403 // Angelechy Seneschal
+	case 101402092:
+		return 13068112 // Angelechy Strategy Score
+	case 101402093:
+		return 59062857 // Angelechy Brilliant Move
+	case 101402094:
+		return 86457955 // Angelechy Opposition
+	case 101402095:
+		return 12845564 // Angelechy Endgame Problem
+	case 101402096:
+		return 48340269 // Angelechy Verdict
+	default:
+		return id
+	}
+}
+
 // EnsureArt fetches and caches card artwork on local disk (rate-limited, zero hotlinking).
 func (c *Catalog) EnsureArt(id uint32, variant string) (string, error) {
 	if variant != "small" && variant != "cropped" {
@@ -764,9 +787,10 @@ func (c *Catalog) EnsureArt(id uint32, variant string) (string, error) {
 		return localPath, nil
 	}
 
+	artID := prereleaseArtID(id)
 	meta, ok := c.byID[id]
 	var remoteURL string
-	if ok {
+	if ok && artID == id {
 		switch variant {
 		case "small":
 			remoteURL = meta.ImageURLSmall
@@ -779,11 +803,11 @@ func (c *Catalog) EnsureArt(id uint32, variant string) (string, error) {
 	if remoteURL == "" {
 		switch variant {
 		case "small":
-			remoteURL = fmt.Sprintf("https://images.ygoprodeck.com/images/cards_small/%d.jpg", id)
+			remoteURL = fmt.Sprintf("https://images.ygoprodeck.com/images/cards_small/%d.jpg", artID)
 		case "cropped":
-			remoteURL = fmt.Sprintf("https://images.ygoprodeck.com/images/cards_cropped/%d.jpg", id)
+			remoteURL = fmt.Sprintf("https://images.ygoprodeck.com/images/cards_cropped/%d.jpg", artID)
 		default:
-			remoteURL = fmt.Sprintf("https://images.ygoprodeck.com/images/cards/%d.jpg", id)
+			remoteURL = fmt.Sprintf("https://images.ygoprodeck.com/images/cards/%d.jpg", artID)
 		}
 	}
 

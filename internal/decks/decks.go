@@ -495,6 +495,57 @@ func CuratedDecks() []Deck {
 			},
 		},
 		{
+			ID:          "meta-angelechy-2026",
+			NameDE:      "Engelechy Meta (Schach-Synchro)",
+			NameEN:      "Angelechy Meta (Chess Synchro)",
+			Category:    "meta",
+			Difficulty:  "profi",
+			DescDE:      "Aktuelle 2026er Schach-Synchro-Turnierliste: Beschwört Engelechy-Synchros direkt aus dem Extra Deck & legt sie als Permanente Zauber in die S/T-Zone (Eröffnung auf e4, Bastion, Shatranga, Schlossvogt, Dominus-Fallen).",
+			DescEN:      "Modern 2026 Chess-Synchro Meta list: cheats Angelechy Synchros from the Extra Deck & places them in the S/T Zone as Continuous Spells (Opening to e4, Bastion, Shatranga, Castellan, Dominus Traps).",
+			CoverCardID: 42410161, // Engelechy Shatranga
+			Main: []uint32{
+				97268402, 97268402,           // Effektverschleierin
+				94145021,                     // Kauz & Schlossvogel
+				59438930, 59438930, 59438930, // Geisteroger und Schneehase
+				14558127, 14558127, 14558127, // Aschenblüte & Freudiger Frühling
+				73628505,                     // Landformen
+				35261759, 35261759,           // Topf der Begierden
+				35726888, 35726888, 35726888, // Törichte Begräbnisbeigaben
+				101402093,                    // Brillanter Engelechy-Zug (off: 59062857)
+				101402094, 101402094, 101402094, // Engelechy-Widerstand (off: 86457955)
+				101402092, 101402092, 101402092, // Engelechy-Strategiebewertung (off: 13068112)
+				17782288, 17782288, 17782288, // Engelechy-Problem
+				101402095,                    // Engelechy-Endspiel-Problem (off: 12845564)
+				54171327,                     // Engelechy-Störung
+				80565021, 80565021, 80565021, // Engelechy-Eröffnung auf e4
+				14883228, 14883228,           // Taifun
+				97045737, 97045737, 97045737, // Dominus-Säuberung
+				40366667, 40366667, 40366667, // Dominus-Impuls
+				101402096, 101402096,         // Engelechy-Verdikt (off: 48340269)
+			},
+			Extra: []uint32{
+				81797573, 81797573,   // Engelechy Rekrutiert
+				55393975, 55393975,   // Engelechy Destrier
+				101402090, 101402090, // Engelechy Schlossvogt (off: 50284408)
+				28904860, 28904860,   // Engelechy Bastion
+				31114334,             // Angriffs-Schwarzflügel - Kusanagi der nahende Sturm
+				63101468,             // Meisterfeuer Hyperion
+				22850702,             // Chaosengel
+				42410161, 42410161,   // Engelechy Shatranga
+				101402091,            // Engelechy Seneschal (off: 86673403)
+				15982593,             // Centur-Ion Legatia
+			},
+			Side: []uint32{
+				42141493, 42141493, 42141493, // Mulreizendes Fuwalos
+				78783557, 78783557,           // Veidos der Eruptionsdrache der Auslöschung
+				27204311, 27204311,           // Nibiru, das Urwesen
+				2729965, 2729965,             // He, Weltraum-Trunade!
+				8267140, 8267140, 8267140,    // Kosmoszyklon
+				14883228,                     // Taifun
+				6325660, 6325660,             // Dominus-Funke
+			},
+		},
+		{
 			ID:          "meta-elfnote-ars-magna",
 			NameDE:      "Elfnote Ars Magna (Julián Jiménez)",
 			NameEN:      "Elfnote Ars Magna (Julián Jiménez)",
