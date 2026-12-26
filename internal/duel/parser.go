@@ -327,6 +327,12 @@ func ParsePrompt(cat *catalog.Catalog, m ocgcore.RawMessage) *Prompt {
 		}
 		for i := uint8(0); i < cnt; i++ {
 			opt := r.U64()
+			if p.CardCode == 0 && (opt>>20) > 0 {
+				p.CardCode = uint32(opt >> 20)
+				de, en := cardNames(cat, p.CardCode)
+				p.TitleDE = fmt.Sprintf("%s — Wähle eine Option", de)
+				p.TitleEN = fmt.Sprintf("%s — Choose an option", en)
+			}
 			txt := cat.ResolveEffectString(opt)
 			if txt == "" {
 				txt = fmt.Sprintf("Option %d", i+1)

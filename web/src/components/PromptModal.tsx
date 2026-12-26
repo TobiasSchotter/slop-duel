@@ -721,19 +721,36 @@ export const PromptModal: React.FC<Props> = ({ prompt, state, lang, onInspect, o
 
           {/* OPTION */}
           {prompt.kind === 'option' && (
-            <div className="space-y-2">
-              {(prompt.options || []).map((opt) => (
-                <button
-                  key={opt.index}
-                  onClick={() => onSubmit({ index: opt.index })}
-                  className="w-full text-left px-4 py-3 rounded-xl bg-abyss hover:bg-cyan-950/50 border border-borderline hover:border-cyanfx text-sm text-slate-100 transition flex items-center gap-2.5"
-                >
-                  <kbd className="px-1.5 py-0.5 rounded bg-obsidian border border-borderline text-[10px] text-cyanfx font-mono shrink-0">
-                    {opt.index + 1}
-                  </kbd>
-                  <span>{lang === 'de' ? opt.text_de : opt.text_en}</span>
-                </button>
-              ))}
+            <div className="space-y-2.5">
+              {prompt.card_code ? (
+                <div className="flex items-center gap-2.5 px-2.5 py-2 rounded-xl bg-abyss/80 border border-borderline">
+                  <img
+                    src={cardArtUrl(prompt.card_code, 'small')}
+                    alt=""
+                    onClick={() => onInspect(prompt.card_code!)}
+                    className="w-10 h-14 rounded object-cover border border-gold/50 cursor-pointer shrink-0"
+                  />
+                  <div className="text-xs text-slate-300 leading-snug">
+                    {lang === 'de'
+                      ? 'Wähle, welchen Effekt dieser Karte du jetzt ausführen möchtest (Taste 1–9 oder anklicken):'
+                      : 'Choose which effect of this card to apply (press 1–9 or click):'}
+                  </div>
+                </div>
+              ) : null}
+              <div className="space-y-2">
+                {(prompt.options || []).map((opt) => (
+                  <button
+                    key={opt.index}
+                    onClick={() => onSubmit({ index: opt.index })}
+                    className="w-full text-left px-4 py-3 rounded-xl bg-abyss hover:bg-cyan-950/50 border border-borderline hover:border-cyanfx text-sm text-slate-100 transition flex items-center gap-2.5"
+                  >
+                    <kbd className="px-1.5 py-0.5 rounded bg-obsidian border border-borderline text-[10px] text-cyanfx font-mono shrink-0">
+                      {opt.index + 1}
+                    </kbd>
+                    <span className="leading-snug">{lang === 'de' ? opt.text_de : opt.text_en}</span>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 

@@ -210,18 +210,94 @@ func (c *Catalog) GetBatch(ids []uint32) map[uint32]*CardMeta {
 	return out
 }
 
-// ResolveEffectString resolves ocgcore's uint64 effect description into readable text.
+// Common YGOPro/EDOPro system string IDs (strings.conf) used when scripts pass bare integers
+// instead of aux.Stringid(code, idx).
+var systemEffectStrings = map[uint64]string{
+	60:   "Kopf / Heads",
+	61:   "Zahl / Tails",
+	70:   "Monster",
+	71:   "Zauber / Spell",
+	72:   "Falle / Trap",
+	92:   "Auf das Spielfeld legen / Place on field",
+	93:   "Als Material anhängen / Attach as material",
+	94:   "Effekt aktivieren / Activate effect",
+	200:  "Kette aktivieren? / Activate chain?",
+	210:  "Effekt fortsetzen? / Continue?",
+	500:  "Als Tribut anbieten / Tribute",
+	501:  "Abwerfen / Discard",
+	502:  "Zerstören / Destroy",
+	503:  "Verbannen / Banish",
+	504:  "Auf den Friedhof legen / Send to GY",
+	505:  "Auf die Hand zurückgeben / Return to hand",
+	506:  "Der Hand hinzufügen / Add to hand",
+	507:  "Ins Deck zurücklegen / Return to Deck",
+	508:  "Normalbeschwören / Normal Summon",
+	509:  "Spezialbeschwören / Special Summon",
+	510:  "Verdeckt setzen / Set",
+	514:  "Offen / Face-up",
+	515:  "Verdeckt / Face-down",
+	516:  "Angriffsposition / Attack Position",
+	517:  "Verteidigungsposition / Defense Position",
+	520:  "Kontrolle übernehmen / Take control",
+	527:  "Auf das Spielfeld legen / Place on field",
+	528:  "Kampfposition ändern / Change position",
+	529:  "Eigenes Feld / Your field",
+	530:  "Gegnerisches Feld / Opponent's field",
+	575:  "Annullieren / Negate",
+	1050: "Monster",
+	1051: "Zauber / Spell",
+	1052: "Falle / Trap",
+	1074: "Pendelbeschwören / Pendulum Summon",
+	1150: "Aktivieren / Activate",
+	1151: "Normalbeschwören / Normal Summon",
+	1152: "Spezialbeschwören / Special Summon",
+	1153: "Setzen / Set",
+	1154: "Flippbeschwören / Flip Summon",
+	1155: "Position ändern / Change Position",
+	1156: "Effekt aktivieren / Activate Effect",
+	1157: "Angreifen / Attack",
+	1159: "In Zauber-/Fallenzone setzen / Set in S/T Zone",
+	1160: "In Pendelzone legen / Place in Pendulum Zone",
+	1161: "Effekt anwenden / Apply Effect",
+	1163: "Linkbeschwören / Link Summon",
+	1164: "Ritualbeschwören / Ritual Summon",
+	1165: "Synchrobeschwören / Synchro Summon",
+	1166: "Xyz-Beschwörung / Xyz Summon",
+	1167: "Pendelbeschwörung / Pendulum Summon",
+	1168: "Fusionsbeschwörung / Fusion Summon",
+	1190: "Der Hand hinzufügen / Add to hand",
+	1191: "Auf den Friedhof legen / Send to GY",
+	1192: "Verbannen / Banish",
+	1193: "Ins Deck mischen / Shuffle into Deck",
+	1194: "Vom Deck suchen / Search Deck",
+	1213: "Ja / Yes",
+	1214: "Nein / No",
+}
+
+// ResolveEffectString resolves ocgcore v11's uint64 effect description into readable text.
+// EDOPro / ProjectIgnis encodes aux.Stringid(code, idx) as: (code << 20) | (idx & 0xfffff).
 func (c *Catalog) ResolveEffectString(desc uint64) string {
 	if desc == 0 {
 		return ""
 	}
-	if desc < 16 {
-		return ""
+	// EDOPro v11 64-bit Stringid format: code << 20 | (idx & 0xfffff)
+	if cardID := uint32(desc >> 20); cardID > 0 {
+		idx := int(desc & 0xfffff)
+		if strs, ok := c.strings[cardID]; ok && idx >= 0 && idx < 16 && strs[idx] != "" {
+			return strs[idx]
+		}
 	}
-	cardID := uint32(desc >> 4)
-	idx := int(desc & 0xf)
-	if strs, ok := c.strings[cardID]; ok && idx >= 0 && idx < 16 && strs[idx] != "" {
-		return strs[idx]
+	// Bare system string IDs (< 0x100000)
+	if sys, ok := systemEffectStrings[desc]; ok {
+		return sys
+	}
+	// Legacy YGOPro v10 32-bit fallback: code << 4 | (idx & 0xf)
+	if desc >= 16 && (desc>>20) == 0 {
+		cardID := uint32(desc >> 4)
+		idx := int(desc & 0xf)
+		if strs, ok := c.strings[cardID]; ok && idx >= 0 && idx < 16 && strs[idx] != "" {
+			return strs[idx]
+		}
 	}
 	return ""
 }
