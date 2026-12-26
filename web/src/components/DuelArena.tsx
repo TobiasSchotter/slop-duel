@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { askCoach } from '../api';
 import { t } from '../i18n';
+import { getCardRarity, isFoilEnabled, setFoilEnabled } from '../rarity';
 import { duelAudio } from '../sound';
 import {
   BoardState,
@@ -95,6 +96,7 @@ export const DuelArena: React.FC<Props> = ({
   const [fieldSelected, setFieldSelected] = useState<number[]>([]);
   const [sfxOn, setSfxOn] = useState(() => duelAudio.isSfxEnabled());
   const [musicOn, setMusicOn] = useState(() => duelAudio.isMusicEnabled());
+  const [foilOn, setFoilOn] = useState(() => isFoilEnabled());
 
   // Visual FX state (floating LP deltas, attack slash, summon/effect callout, board impact)
   const [lpDelta, setLpDelta] = useState<{ p0?: number; p1?: number; key: number }>({ key: 0 });
@@ -687,7 +689,12 @@ export const DuelArena: React.FC<Props> = ({
               </div>
             )
           ) : (
-            <img src={cardArtUrl(cv.code, 'small')} alt="" className="w-full h-full object-cover" />
+            <>
+              <img src={cardArtUrl(cv.code, 'small')} alt="" className="w-full h-full object-cover" />
+              {foilOn && cv.code > 0 && (
+                <span className={`foil-overlay foil-mini ${getCardRarity(cv.code, cv.type || 0).foilClass}`} />
+              )}
+            </>
           )}
         </div>
         {isTargeted && (
@@ -833,6 +840,27 @@ export const DuelArena: React.FC<Props> = ({
             }
           >
             Chain: {state.chain_mode.toUpperCase()}
+          </button>
+
+          <button
+            onClick={() => {
+              const next = !foilOn;
+              setFoilOn(next);
+              setFoilEnabled(next);
+            }}
+            className={`px-2 py-1 rounded-lg border flex items-center gap-1 text-[11px] font-semibold transition ${
+              foilOn
+                ? 'bg-gradient-to-r from-amber-500/20 via-fuchsia-500/20 to-cyan-500/20 border-gold/60 text-amber-200'
+                : 'bg-panel border-borderline text-slate-400 hover:text-white'
+            }`}
+            title={
+              lang === 'de'
+                ? 'High-Rarity Holo/Foil (Starlight, QCSR, Ultimate, Secret Rare) an/aus'
+                : 'Toggle High-Rarity Holo/Foil (Starlight, QCSR, Ultimate, Secret Rare)'
+            }
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">Foil</span>
           </button>
 
           <button
@@ -1351,6 +1379,11 @@ export const DuelArena: React.FC<Props> = ({
                       alt=""
                       className="w-full h-full object-cover rounded-[4px]"
                     />
+                    {foilOn && c.code > 0 && (
+                      <span
+                        className={`foil-overlay foil-mini rounded-[4px] ${getCardRarity(c.code, c.type || 0).foilClass}`}
+                      />
+                    )}
                     {beginnerHelp && badgeText && (
                       <span
                         className={`absolute -top-2 left-1/2 -translate-x-1/2 px-1.5 py-0.2 rounded text-[8px] font-black tracking-wide whitespace-nowrap shadow ${
@@ -1649,7 +1682,12 @@ export const DuelArena: React.FC<Props> = ({
                     >
                       <div className="relative aspect-[59/86] rounded-lg overflow-hidden bg-slate-900">
                         {a.code ? (
-                          <img src={cardArtUrl(a.code, 'small')} alt="" className="w-full h-full object-cover" />
+                          <>
+                            <img src={cardArtUrl(a.code, 'small')} alt="" className="w-full h-full object-cover" />
+                            {foilOn && (
+                              <span className={`foil-overlay foil-mini ${getCardRarity(a.code).foilClass}`} />
+                            )}
+                          </>
                         ) : null}
                         <kbd className="absolute top-1 left-1 px-1.5 py-0.2 rounded bg-obsidian/90 border border-cyanfx/70 text-[10px] font-mono font-bold text-cyanfx">
                           {idx + 1}

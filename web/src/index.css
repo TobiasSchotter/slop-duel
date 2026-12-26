@@ -115,3 +115,196 @@
 .anim-event-pop {
   animation: eventPop 1.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
+
+/* ==================== Yu-Gi-Oh! High-Rarity Holo / Foil Shaders ==================== */
+
+@keyframes holoSweep {
+  0% {
+    background-position: -180% 0%, 0% 0%;
+  }
+  100% {
+    background-position: 220% 0%, 100% 100%;
+  }
+}
+
+@keyframes holoTwinkle {
+  0%, 100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+.foil-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  overflow: hidden;
+}
+
+/* Quarter Century Secret Rare (QCSR): golden-rainbow prism grid + sweeping holo flare */
+.foil-qcsr {
+  background-image:
+    linear-gradient(
+      115deg,
+      transparent 18%,
+      rgba(255, 215, 90, 0.42) 34%,
+      rgba(244, 114, 182, 0.34) 48%,
+      rgba(56, 189, 248, 0.42) 60%,
+      rgba(253, 224, 71, 0.42) 72%,
+      transparent 86%
+    ),
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.14) 0px,
+      rgba(255, 255, 255, 0.14) 1px,
+      transparent 1px,
+      transparent 5px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(253, 224, 71, 0.16) 0px,
+      rgba(253, 224, 71, 0.16) 1px,
+      transparent 1px,
+      transparent 5px
+    );
+  background-size: 260% 100%, 100% 100%, 100% 100%;
+  mix-blend-mode: color-dodge;
+  opacity: 0.72;
+  animation: holoSweep 5.5s linear infinite;
+  box-shadow: inset 0 0 0 1px rgba(253, 224, 71, 0.65);
+}
+
+/* Starlight Rare (Royal Finish): shimmering full-card horizontal + diagonal prismatic lattice */
+.foil-starlight {
+  background-image:
+    linear-gradient(
+      125deg,
+      transparent 20%,
+      rgba(125, 211, 252, 0.45) 36%,
+      rgba(255, 255, 255, 0.48) 48%,
+      rgba(244, 114, 182, 0.4) 58%,
+      rgba(253, 224, 71, 0.38) 70%,
+      transparent 84%
+    ),
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 255, 255, 0.13) 0px,
+      rgba(255, 255, 255, 0.13) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(125, 211, 252, 0.12) 0px,
+      rgba(125, 211, 252, 0.12) 1px,
+      transparent 1px,
+      transparent 6px
+    );
+  background-size: 250% 100%, 100% 100%, 100% 100%;
+  mix-blend-mode: color-dodge;
+  opacity: 0.74;
+  animation: holoSweep 4.8s linear infinite;
+  box-shadow: inset 0 0 0 1px rgba(186, 230, 253, 0.7);
+}
+
+/* Ultimate Rare: embossed gilded metallic bronze-gold relief sheen */
+.foil-ultimate {
+  background-image:
+    linear-gradient(
+      120deg,
+      transparent 22%,
+      rgba(245, 158, 11, 0.38) 40%,
+      rgba(254, 240, 138, 0.52) 50%,
+      rgba(217, 119, 6, 0.34) 62%,
+      transparent 78%
+    ),
+    repeating-linear-gradient(
+      135deg,
+      rgba(251, 191, 36, 0.15) 0px,
+      rgba(251, 191, 36, 0.15) 1.5px,
+      transparent 1.5px,
+      transparent 4px
+    );
+  background-size: 240% 100%, 100% 100%;
+  mix-blend-mode: color-dodge;
+  opacity: 0.68;
+  animation: holoSweep 6s linear infinite;
+  box-shadow: inset 0 0 0 1.5px rgba(245, 184, 65, 0.75);
+}
+
+/* Secret Rare: classic diagonal rainbow parallel sparkle lines */
+.foil-secret {
+  background-image:
+    linear-gradient(
+      118deg,
+      transparent 24%,
+      rgba(192, 132, 252, 0.36) 40%,
+      rgba(103, 232, 249, 0.42) 52%,
+      rgba(244, 114, 182, 0.34) 64%,
+      transparent 80%
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(255, 255, 255, 0.14) 0px,
+      rgba(255, 255, 255, 0.14) 1px,
+      transparent 1px,
+      transparent 4px
+    );
+  background-size: 250% 100%, 100% 100%;
+  mix-blend-mode: color-dodge;
+  opacity: 0.64;
+  animation: holoSweep 6.2s linear infinite;
+  box-shadow: inset 0 0 0 1px rgba(196, 181, 253, 0.55);
+}
+
+/* Ultra Rare: warm gold foil sheen + smooth holo glint */
+.foil-ultra {
+  background-image: linear-gradient(
+    115deg,
+    transparent 26%,
+    rgba(251, 191, 36, 0.32) 45%,
+    rgba(255, 255, 255, 0.35) 52%,
+    rgba(56, 189, 248, 0.25) 60%,
+    transparent 76%
+  );
+  background-size: 240% 100%;
+  mix-blend-mode: screen;
+  opacity: 0.58;
+  animation: holoSweep 6.8s linear infinite;
+  box-shadow: inset 0 0 0 1px rgba(245, 184, 65, 0.55);
+}
+
+/* Super Rare: crisp silver-cyan glossy gleam */
+.foil-super {
+  background-image: linear-gradient(
+    115deg,
+    transparent 28%,
+    rgba(186, 230, 253, 0.28) 48%,
+    rgba(255, 255, 255, 0.3) 54%,
+    transparent 72%
+  );
+  background-size: 240% 100%;
+  mix-blend-mode: screen;
+  opacity: 0.48;
+  animation: holoSweep 7.4s linear infinite;
+}
+
+/* Subtle toned-down foil for small board & hand thumbnails so artwork stays razor-sharp */
+.foil-mini {
+  opacity: 0.52;
+}
+
+/* Interactive 3D tilt glare inside Card Zoom Lightbox */
+.foil-zoom-glare {
+  background: radial-gradient(
+    circle at var(--mx, 50%) var(--my, 50%),
+    rgba(255, 255, 255, 0.48) 0%,
+    rgba(253, 224, 71, 0.22) 22%,
+    rgba(56, 189, 248, 0.16) 44%,
+    transparent 70%
+  );
+  mix-blend-mode: color-dodge;
+}

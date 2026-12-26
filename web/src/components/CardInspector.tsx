@@ -3,6 +3,7 @@ import { BookOpen, Loader2, Sparkles } from 'lucide-react';
 import { askCardTLDR, fetchCard } from '../api';
 import { t } from '../i18n';
 import { GlossaryTerm, parseCardBullets, tokenizePSCT } from '../psct';
+import { getCardRarity, isFoilEnabled } from '../rarity';
 import { attrLabel, cardArtUrl, CardMeta, cardTypeLabel, CardView, isExtraDeckCard, Lang, TYPE } from '../types';
 
 interface Props {
@@ -22,6 +23,14 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
   );
   const [aiTldr, setAiTldr] = useState<string>('');
   const [aiLoading, setAiLoading] = useState(false);
+  const [foilOn, setFoilOn] = useState(() => isFoilEnabled());
+  const [tilt, setTilt] = useState({ rx: 0, ry: 0, mx: 50, my: 50 });
+
+  useEffect(() => {
+    const sync = () => setFoilOn(isFoilEnabled());
+    window.addEventListener('slop-duel-foil-change', sync);
+    return () => window.removeEventListener('slop-duel-foil-change', sync);
+  }, []);
 
   const switchMode = (m: 'short' | 'full') => {
     setTextMode(m);
@@ -102,6 +111,7 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
   const atk = liveCard && liveCard.code === meta.id && liveCard.attack !== undefined ? liveCard.attack : meta.atk;
   const def = liveCard && liveCard.code === meta.id && liveCard.defense !== undefined ? liveCard.defense : meta.def;
   const isNormalLore = (meta.type & TYPE.NORMAL) !== 0 && !isPendulum;
+  const rarity = getCardRarity(meta.id, meta.type);
   const segments = beginnerHelp ? tokenizePSCT(desc, lang) : [{ text: desc }];
   const bullets = isNormalLore ? [] : parseCardBullets(desc, isExtraDeckCard(meta.type));
 
@@ -133,7 +143,7 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
           type="button"
           onClick={() => setZoomOpen(true)}
           className="group relative w-28 sm:w-32 shrink-0 rounded-lg overflow-hidden border border-borderline hover:border-gold shadow-lg bg-slate-900 transition"
-          title={lang === 'de' ? 'Klicken zum Vergrößern' : 'Click to zoom'}
+          title={lang === 'de' ? 'Klicken zum Vergrößern (3D-Holo-Ansicht)' : 'Click to zoom (3D Holo view)'}
         >
           <img
             src={cardArtUrl(meta.id, 'full')}
@@ -141,7 +151,8 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
             className="w-full aspect-[59/86] object-cover block"
             loading="lazy"
           />
-          <span className="opacity-0 group-hover:opacity-100 absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-obsidian/85 text-[9px] text-gold font-bold transition">
+          {foilOn && <span className={`foil-overlay ${rarity.foilClass}`} />}
+          <span className="opacity-0 group-hover:opacity-100 absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-obsidian/85 text-[9px] text-gold font-bold transition z-10">
             Zoom
           </span>
         </button>
@@ -149,8 +160,18 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
         <div className="min-w-0 flex-1 space-y-1">
           <div className="font-bold text-base text-gold leading-tight break-words">{name}</div>
           {subName && <div className="text-[11px] text-slate-400 truncate">{subName}</div>}
-          <div className="inline-block text-[11px] px-2 py-0.5 rounded bg-slate-800/90 border border-borderline text-cyanfx">
-            {cardTypeLabel(meta.type, lang)}
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="inline-block text-[11px] px-2 py-0.5 rounded bg-slate-800/90 border border-borderline text-cyanfx">
+              {cardTypeLabel(meta.type, lang)}
+            </span>
+            {foilOn && (
+              <span
+                className={`inline-block text-[10px] px-1.5 py-0.5 rounded border font-bold ${rarity.badgeClass}`}
+                title={rarity.label}
+              >
+                {rarity.shortLabel}
+              </span>
+            )}
           </div>
           {isMonster && (
             <div className="flex flex-wrap gap-1.5 text-xs pt-1">
@@ -367,17 +388,46 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
         </div>
       )}
 
-      {/* Full-size card zoom lightbox */}
+      {/* Full-size interactive 3D Holo Zoom Lightbox */}
       {zoomOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-black/82 backdrop-blur-sm flex flex-col items-center justify-center p-4 gap-3"
           onClick={() => setZoomOpen(false)}
         >
-          <img
-            src={cardArtUrl(meta.id, 'full')}
-            alt={name}
-            className="max-h-[88vh] max-w-[90vw] rounded-2xl border-2 border-gold/60 shadow-2xl"
-          />
+          <div
+            onClick={(e) => e.stopPropagation()}
+            onMouseMove={(e) => {
+              const r = e.currentTarget.getBoundingClientRect();
+              const x = (e.clientX - r.left) / r.width;
+              const y = (e.clientY - r.top) / r.height;
+              setTilt({ rx: (0.5 - y) * 18, ry: (x - 0.5) * 18, mx: x * 100, my: y * 100 });
+            }}
+            onMouseLeave={() => setTilt({ rx: 0, ry: 0, mx: 50, my: 50 })}
+            style={{
+              transform: `perspective(900px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
+              transition: tilt.rx === 0 && tilt.ry === 0 ? 'transform 0.35s ease-out' : 'transform 0.05s linear',
+              ['--mx' as string]: `${tilt.mx}%`,
+              ['--my' as string]: `${tilt.my}%`,
+            }}
+            className="relative rounded-2xl overflow-hidden border-2 border-gold/70 shadow-[0_25px_70px_rgba(0,0,0,0.8)]"
+          >
+            <img
+              src={cardArtUrl(meta.id, 'full')}
+              alt={name}
+              className="max-h-[82vh] max-w-[88vw] block select-none"
+            />
+            {foilOn && (
+              <>
+                <span className={`foil-overlay ${rarity.foilClass}`} />
+                <span className="foil-overlay foil-zoom-glare" />
+              </>
+            )}
+          </div>
+          {foilOn && (
+            <span className={`px-3 py-1 rounded-full border text-xs font-bold ${rarity.badgeClass}`}>
+              {rarity.shortLabel} — {rarity.label}
+            </span>
+          )}
         </div>
       )}
     </div>
