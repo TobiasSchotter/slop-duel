@@ -243,6 +243,41 @@ export const PromptModal: React.FC<Props> = ({
     counterSum === (prompt.counter_count || 0) &&
     (prompt.cards || []).every((c, i) => (counterDraft[i] || 0) >= 0 && (counterDraft[i] || 0) <= (c.counters || 0));
 
+  // Ordered list of all open zones in visual left-to-right order for 1–9 keyboard shortcuts on 'place' prompts
+  const openPlaceSlots = useMemo(() => {
+    if (prompt.kind !== 'place') return [] as [number, number, number][];
+    const mask = prompt.place_mask || 0;
+    const isOpen = (bit: number) => ((mask >>> bit) & 1) === 0;
+    const slots: [number, number, number][] = [];
+    for (const seq of [4, 3, 2, 1, 0]) {
+      if (isOpen(24 + seq)) slots.push([1, LOC.SZONE, seq]);
+    }
+    if (isOpen(29)) slots.push([1, LOC.SZONE, 5]);
+    for (const seq of [4, 3, 2, 1, 0]) {
+      if (isOpen(16 + seq)) slots.push([1, LOC.MZONE, seq]);
+    }
+    if (isOpen(5)) slots.push([0, LOC.MZONE, 5]);
+    else if (isOpen(22)) slots.push([1, LOC.MZONE, 6]);
+    if (isOpen(6)) slots.push([0, LOC.MZONE, 6]);
+    else if (isOpen(21)) slots.push([1, LOC.MZONE, 5]);
+    for (const seq of [0, 1, 2, 3, 4]) {
+      if (isOpen(seq)) slots.push([0, LOC.MZONE, seq]);
+    }
+    if (isOpen(13)) slots.push([0, LOC.SZONE, 5]);
+    for (const seq of [0, 1, 2, 3, 4]) {
+      if (isOpen(8 + seq)) slots.push([0, LOC.SZONE, seq]);
+    }
+    return slots;
+  }, [prompt]);
+
+  const placeKeyMap = useMemo(() => {
+    const map = new Map<string, number>();
+    openPlaceSlots.forEach(([p, loc, seq], i) => {
+      if (i < 9) map.set(`${p}:${loc}:${seq}`, i + 1);
+    });
+    return map;
+  }, [openPlaceSlots]);
+
   // Keyboard shortcuts (disabled while typing, peeking, or behind drawer/victory!)
   useEffect(() => {
     if (
@@ -323,14 +358,47 @@ export const PromptModal: React.FC<Props> = ({
           if (prompt.positions & POS.FACEUP_ATTACK) onSubmit({ position: POS.FACEUP_ATTACK });
           else if (prompt.positions & POS.FACEUP_DEFENSE) onSubmit({ position: POS.FACEUP_DEFENSE });
           else if (prompt.positions & POS.FACEDOWN_DEFENSE) onSubmit({ position: POS.FACEDOWN_DEFENSE });
+        } else if (prompt.kind === 'place' && (prompt.place_count || 1) === 1 && openPlaceSlots.length > 0) {
+          e.preventDefault();
+          // Prefer center zone (seq === 2) if open, otherwise first open zone
+          const center = openPlaceSlots.find(([, , seq]) => seq === 2) || openPlaceSlots[0];
+          onSubmit({ places: [center] });
         }
         return;
       }
 
-      // Number keys 1..9 pick options / chain cards / positions / RPS directly!
+      // Number keys 1..9 pick zones, cards, options, chain links, positions, or RPS directly!
       if (k >= '1' && k <= '9') {
         const idx = Number(k) - 1;
-        if (prompt.kind === 'chain' && prompt.activates && prompt.activates[idx]) {
+        if (prompt.kind === 'place' && openPlaceSlots[idx]) {
+          e.preventDefault();
+          const [p, loc, seq] = openPlaceSlots[idx];
+          const exists = selectedPlaces.some((x) => x[0] === p && x[1] === loc && x[2] === seq);
+          if (exists) {
+            setSelectedPlaces(selectedPlaces.filter((x) => !(x[0] === p && x[1] === loc && x[2] === seq)));
+          } else {
+            const next: [number, number, number][] = [...selectedPlaces, [p, loc, seq]];
+            if (next.length >= (prompt.place_count || 1)) onSubmit({ places: next });
+            else setSelectedPlaces(next);
+          }
+        } else if (
+          (prompt.kind === 'card' || prompt.kind === 'tribute' || prompt.kind === 'sum') &&
+          sumSelectable[idx]
+        ) {
+          e.preventDefault();
+          const cIdx = sumSelectable[idx].index;
+          const max = prompt.kind === 'sum' && !prompt.sum_exact ? sumSelectable.length : prompt.max ?? 1;
+          if (selected.includes(cIdx)) {
+            setSelected(selected.filter((x) => x !== cIdx));
+          } else if (selected.length < max) {
+            setSelected([...selected, cIdx]);
+          } else if (max === 1) {
+            setSelected([cIdx]);
+          }
+        } else if (prompt.kind === 'unselect' && prompt.cards && prompt.cards[idx]) {
+          e.preventDefault();
+          onSubmit({ index: prompt.cards[idx].index });
+        } else if (prompt.kind === 'chain' && prompt.activates && prompt.activates[idx]) {
           e.preventDefault();
           onSubmit({ index: prompt.activates[idx].index });
         } else if (prompt.kind === 'option' && prompt.options && prompt.options[idx]) {
@@ -361,6 +429,9 @@ export const PromptModal: React.FC<Props> = ({
     peeking,
     prompt,
     selected,
+    selectedPlaces,
+    openPlaceSlots,
+    sumSelectable,
     sortOrder,
     counterDraft,
     canConfirmCardSelect,
@@ -773,6 +844,7 @@ export const PromptModal: React.FC<Props> = ({
                       const isSel = c.must_select || selected.includes(c.index);
                       const o1 = (c.sum_param || 0) & 0xffff;
                       const o2 = (c.sum_param || 0) >>> 16;
+                      const keyPos = !c.must_select ? sumSelectable.findIndex((x) => x.index === c.index) : -1;
                       return (
                         <button
                           key={`${c.must_select ? 'm' : 's'}-${c.index}-${idx}`}
@@ -788,6 +860,11 @@ export const PromptModal: React.FC<Props> = ({
                           }`}
                         >
                           <div className="aspect-[59/86] rounded overflow-hidden bg-slate-900 mb-1 relative">
+                            {keyPos >= 0 && keyPos < 9 && (
+                              <kbd className="absolute top-1 left-1 z-10 px-1 rounded bg-obsidian/90 border border-cyan-400/60 text-[9px] font-mono font-bold text-gold">
+                                {keyPos + 1}
+                              </kbd>
+                            )}
                             {c.code ? (
                               <img src={cardArtUrl(c.code, 'small')} alt="" className="w-full h-full object-cover" />
                             ) : (
@@ -954,8 +1031,8 @@ export const PromptModal: React.FC<Props> = ({
               <div className="space-y-3">
                 <p className="text-xs text-slate-300">
                   {lang === 'de'
-                    ? `Wähle ${prompt.place_count || 1} leuchtende Spielfeldzone(n) (Ausgewählt: ${selectedPlaces.length}/${prompt.place_count || 1}):`
-                    : `Select ${prompt.place_count || 1} glowing board zone(s) (Selected: ${selectedPlaces.length}/${prompt.place_count || 1}):`}
+                    ? `Wähle ${prompt.place_count || 1} leuchtende Spielfeldzone(n) (Ausgewählt: ${selectedPlaces.length}/${prompt.place_count || 1}) — Tasten 1–${Math.min(9, openPlaceSlots.length)} oder Enter:`
+                    : `Select ${prompt.place_count || 1} glowing board zone(s) (Selected: ${selectedPlaces.length}/${prompt.place_count || 1}) — Keys 1–${Math.min(9, openPlaceSlots.length)} or Enter:`}
                 </p>
                 <div className="space-y-2 max-w-md mx-auto">
                   {hasOppST && (
@@ -968,6 +1045,7 @@ export const PromptModal: React.FC<Props> = ({
                           <ZonePickBtn
                             key={`os-${seq}`}
                             label={`Bot S/T ${seq + 1}`}
+                            hotkey={placeKeyMap.get(`1:${LOC.SZONE}:${seq}`)}
                             open={isOpen(24 + seq)}
                             picked={isPicked(1, LOC.SZONE, seq)}
                             onPick={() => togglePlace(1, LOC.SZONE, seq)}
@@ -977,6 +1055,7 @@ export const PromptModal: React.FC<Props> = ({
                       {isOpen(29) && (
                         <ZonePickBtn
                           label={lang === 'de' ? 'Bot Feldzauber' : 'Bot Field'}
+                          hotkey={placeKeyMap.get(`1:${LOC.SZONE}:5`)}
                           open={true}
                           picked={isPicked(1, LOC.SZONE, 5)}
                           onPick={() => togglePlace(1, LOC.SZONE, 5)}
@@ -994,6 +1073,7 @@ export const PromptModal: React.FC<Props> = ({
                           <ZonePickBtn
                             key={`om-${seq}`}
                             label={`Bot MZ ${seq + 1}`}
+                            hotkey={placeKeyMap.get(`1:${LOC.MZONE}:${seq}`)}
                             open={isOpen(16 + seq)}
                             picked={isPicked(1, LOC.MZONE, seq)}
                             onPick={() => togglePlace(1, LOC.MZONE, seq)}
@@ -1007,6 +1087,7 @@ export const PromptModal: React.FC<Props> = ({
                       <div />
                       <ZonePickBtn
                         label="EMZ L"
+                        hotkey={placeKeyMap.get(isOpen(5) ? `0:${LOC.MZONE}:5` : `1:${LOC.MZONE}:6`)}
                         open={isOpen(5) || isOpen(22)}
                         picked={isPicked(isOpen(5) ? 0 : 1, LOC.MZONE, isOpen(5) ? 5 : 6)}
                         onPick={() => togglePlace(isOpen(5) ? 0 : 1, LOC.MZONE, isOpen(5) ? 5 : 6)}
@@ -1014,6 +1095,7 @@ export const PromptModal: React.FC<Props> = ({
                       <div />
                       <ZonePickBtn
                         label="EMZ R"
+                        hotkey={placeKeyMap.get(isOpen(6) ? `0:${LOC.MZONE}:6` : `1:${LOC.MZONE}:5`)}
                         open={isOpen(6) || isOpen(21)}
                         picked={isPicked(isOpen(6) ? 0 : 1, LOC.MZONE, isOpen(6) ? 6 : 5)}
                         onPick={() => togglePlace(isOpen(6) ? 0 : 1, LOC.MZONE, isOpen(6) ? 6 : 5)}
@@ -1027,6 +1109,7 @@ export const PromptModal: React.FC<Props> = ({
                         <ZonePickBtn
                           key={`m-${seq}`}
                           label={`MZ ${seq + 1}`}
+                          hotkey={placeKeyMap.get(`0:${LOC.MZONE}:${seq}`)}
                           open={isOpen(seq)}
                           picked={isPicked(0, LOC.MZONE, seq)}
                           onPick={() => togglePlace(0, LOC.MZONE, seq)}
@@ -1039,6 +1122,7 @@ export const PromptModal: React.FC<Props> = ({
                       {hasOwnField && (
                         <ZonePickBtn
                           label={lang === 'de' ? 'Feldzauberzone' : 'Field Spell Zone'}
+                          hotkey={placeKeyMap.get(`0:${LOC.SZONE}:5`)}
                           open={true}
                           picked={isPicked(0, LOC.SZONE, 5)}
                           onPick={() => togglePlace(0, LOC.SZONE, 5)}
@@ -1050,6 +1134,7 @@ export const PromptModal: React.FC<Props> = ({
                             <ZonePickBtn
                               key={`s-${seq}`}
                               label={`S/T ${seq + 1}`}
+                              hotkey={placeKeyMap.get(`0:${LOC.SZONE}:${seq}`)}
                               open={isOpen(8 + seq)}
                               picked={isPicked(0, LOC.SZONE, seq)}
                               onPick={() => togglePlace(0, LOC.SZONE, seq)}
@@ -1400,16 +1485,17 @@ export const PromptModal: React.FC<Props> = ({
   );
 };
 
-const ZonePickBtn: React.FC<{ label: string; open: boolean; picked: boolean; onPick: () => void }> = ({
-  label,
-  open,
-  picked,
-  onPick,
-}) => (
+const ZonePickBtn: React.FC<{
+  label: string;
+  hotkey?: number;
+  open: boolean;
+  picked: boolean;
+  onPick: () => void;
+}> = ({ label, hotkey, open, picked, onPick }) => (
   <button
     disabled={!open && !picked}
     onClick={onPick}
-    className={`h-12 px-2 w-full rounded-xl border text-[11px] font-bold transition ${
+    className={`relative h-12 px-2 w-full rounded-xl border text-[11px] font-bold transition flex items-center justify-center gap-1 ${
       picked
         ? 'bg-emerald-600/40 border-emerald-400 text-emerald-200 hover:bg-emerald-600/55'
         : open
@@ -1417,7 +1503,14 @@ const ZonePickBtn: React.FC<{ label: string; open: boolean; picked: boolean; onP
           : 'bg-slate-900/50 border-slate-800 text-slate-600 cursor-not-allowed'
     }`}
   >
-    {picked ? '✓ ' : ''}
-    {label}
+    {open && hotkey !== undefined && (
+      <kbd className="absolute top-1 left-1 px-1 rounded bg-obsidian/85 border border-cyan-400/50 text-[9px] font-mono text-gold leading-tight">
+        {hotkey}
+      </kbd>
+    )}
+    <span>
+      {picked ? '✓ ' : ''}
+      {label}
+    </span>
   </button>
 );
