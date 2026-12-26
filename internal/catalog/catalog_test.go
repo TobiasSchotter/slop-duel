@@ -40,8 +40,18 @@ func TestResolveEffectStringV11(t *testing.T) {
 		t.Logf("Perfect Toon World opt1: %q", got)
 	}
 
-	// Bare system string ID
-	if got := cat.ResolveEffectString(1152); got == "" {
-		t.Fatalf("expected system string for 1152")
+	// Bare system string IDs from data/cdb-de/strings.conf (e.g. aux.ToHandOrElse uses 573 & 574!)
+	for _, id := range []uint64{573, 574, 1152} {
+		got := cat.ResolveEffectString(id)
+		if got == "" {
+			t.Fatalf("expected system string for %d", id)
+		}
+		t.Logf("system %d: %q", id, got)
+	}
+	// Evil Box (8915275) option 2 ("Set it to your field")
+	if got := cat.ResolveEffectString((uint64(8915275) << 20) | 4); got == "" {
+		t.Fatalf("expected Evil Box str4")
+	} else {
+		t.Logf("Evil Box str4: %q", got)
 	}
 }

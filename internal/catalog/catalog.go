@@ -1,12 +1,14 @@
 package catalog
 
 import (
+	"bufio"
 	"database/sql"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -73,10 +75,11 @@ type SearchResult struct {
 
 // Catalog provides nanosecond in-memory lookup for ocgcore, FTS5 search, and cached card artwork.
 type Catalog struct {
-	db      *sql.DB
-	artDir  string
-	byID    map[uint32]*CardMeta
-	strings map[uint32][16]string
+	db         *sql.DB
+	artDir     string
+	byID       map[uint32]*CardMeta
+	strings    map[uint32][16]string
+	sysStrings map[uint64]string
 
 	artMu      sync.Mutex
 	artLimiter <-chan time.Time
@@ -109,6 +112,7 @@ func Open(dbPath, artDir string) (*Catalog, error) {
 		artDir:     artDir,
 		byID:       make(map[uint32]*CardMeta, 16000),
 		strings:    make(map[uint32][16]string, 10000),
+		sysStrings: make(map[uint64]string, 800),
 		artLimiter: time.Tick(110 * time.Millisecond), // <= 9 req/s (well below YGOPRODeck 20/s limit)
 		httpClient: &http.Client{Timeout: 15 * time.Second},
 	}
@@ -117,7 +121,45 @@ func Open(dbPath, artDir string) (*Catalog, error) {
 		db.Close()
 		return nil, err
 	}
+	c.loadSystemStrings(filepath.Join(filepath.Dir(dbPath), "cdb-de", "strings.conf"))
 	return c, nil
+}
+
+// loadSystemStrings parses ProjectIgnis/EDOPro German strings.conf (!system <id> <text>)
+// so bare system IDs like 573 ("Nimm die Karte auf die Hand") and 574 ("Lege die Karte auf den Friedhof")
+// resolve cleanly in all Option / YesNo / EffectYN prompts.
+func (c *Catalog) loadSystemStrings(path string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if !strings.HasPrefix(line, "!system ") {
+			continue
+		}
+		rest := strings.TrimSpace(strings.TrimPrefix(line, "!system "))
+		sp := strings.IndexByte(rest, ' ')
+		if sp <= 0 {
+			continue
+		}
+		id, err := strconv.ParseUint(rest[:sp], 0, 64)
+		if err != nil {
+			continue
+		}
+		txt := strings.TrimSpace(rest[sp+1:])
+		if txt == "" {
+			continue
+		}
+		// Clean up non-breaking spaces and raw C format placeholders if shown standalone
+		txt = strings.ReplaceAll(txt, "\u00a0", " ")
+		txt = strings.ReplaceAll(txt, "\"%ls\"", "diese Karte")
+		txt = strings.ReplaceAll(txt, "[%ls]", "diese Karte")
+		txt = strings.ReplaceAll(txt, "%ls", "diese Karte")
+		c.sysStrings[id] = txt
+	}
 }
 
 func (c *Catalog) Close() error {
@@ -287,7 +329,10 @@ func (c *Catalog) ResolveEffectString(desc uint64) string {
 			return strs[idx]
 		}
 	}
-	// Bare system string IDs (< 0x100000)
+	// Bare system string IDs (< 0x100000) — check full German strings.conf first, then built-in fallback
+	if sys, ok := c.sysStrings[desc]; ok && sys != "" {
+		return sys
+	}
 	if sys, ok := systemEffectStrings[desc]; ok {
 		return sys
 	}
