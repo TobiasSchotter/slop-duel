@@ -174,7 +174,7 @@ export interface Prompt {
 }
 
 export interface ResumeState {
-  seed: number;
+  seed: string;
   format: string;
   difficulty: string;
   speed: string;

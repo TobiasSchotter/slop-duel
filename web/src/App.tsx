@@ -22,7 +22,7 @@ function loadSavedDuel(): SavedDuel | null {
     const raw = localStorage.getItem(SAVED_DUEL_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as SavedDuel;
-    if (parsed?.config && parsed?.resume?.seed) return parsed;
+    if (parsed?.config && typeof parsed?.resume?.seed === 'string' && parsed.resume.seed.length > 0) return parsed;
   } catch {
     // ignore corrupt storage
   }
@@ -118,15 +118,11 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Guard against accidental browser Back / trackpad swipe / tab close during an active duel!
+  // Guard against accidental browser Back / trackpad two-finger swipe during an active duel.
+  // (No beforeunload dialog needed anymore because Cmd+R / Cmd+Shift+R auto-resumes seamlessly!)
   const duelActive = Boolean(duelState && duelState.winner == null);
   useEffect(() => {
     if (!duelActive) return;
-
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
 
     window.history.pushState({ slopDuelGuard: true }, '', window.location.href);
     const handlePopState = () => {
@@ -136,18 +132,18 @@ export const App: React.FC = () => {
           : 'You are in the middle of an active duel! Really leave? (Tip: Use the in-game "Undo" button to revert a move.)';
       const leave = window.confirm(msg);
       if (leave) {
-        wsRef.current?.close();
+        const ws = wsRef.current;
         wsRef.current = null;
+        ws?.close();
+        localStorage.removeItem(SAVED_DUEL_KEY);
         setDuelState(null);
       } else {
         window.history.pushState({ slopDuelGuard: true }, '', window.location.href);
       }
     };
 
-    window.addEventListener('beforeunload', handleBeforeUnload);
     window.addEventListener('popstate', handlePopState);
     return () => {
-      window.removeEventListener('beforeunload', handleBeforeUnload);
       window.removeEventListener('popstate', handlePopState);
     };
   }, [duelActive, lang]);

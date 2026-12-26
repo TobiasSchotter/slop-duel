@@ -75,7 +75,7 @@ type ResumeStep struct {
 // ResumeState holds the tiny deterministic replay log needed to restore an active duel
 // across browser reloads and Docker server restarts!
 type ResumeState struct {
-	Seed        uint64       `json:"seed"`
+	Seed        uint64       `json:"seed,string"`
 	Format      string       `json:"format"`
 	Difficulty  string       `json:"difficulty"`
 	Speed       string       `json:"speed"`
