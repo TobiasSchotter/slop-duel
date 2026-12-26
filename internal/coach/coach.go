@@ -88,7 +88,11 @@ func (c *Coach) Explain(ctx context.Context, req Request) (Response, error) {
 STRICT GROUND-TRUTH & COMBO-PLANNING RULES:
 1. STEP 1 GROUND TRUTH: Step 1 (the immediate next click) MUST be a 100% legal action from "LEGAL ACTIONS RIGHT NOW"! NEVER tell the player to click an action in Step 1 that isn't listed there.
 2. FIELD SPELL & ZONE CHECK: ALWAYS explicitly check "Feldzauberzone" under "DEIN SPIELFELD"! If it says "(LEER — KEIN offener Feldzauber aktiv!)" or "verdeckt gesetzt", you do NOT control "Toon-Welt" (or any Field Spell) — NEVER assume "Toon-Welt" is active or recommend cards/effects that require an open "Toon-Welt" unless you FIRST activate a Field Spell from Hand! Also ALWAYS tag the exact zone in brackets (**[Hand]**, **[Feldzauber]**, **[MZ 1]**, **[Friedhof]**, **[Extra Deck]**), especially when a card exists in BOTH Hand and Field.
-3. FULL-TURN MULTI-STEP PLANNING: Don't stop after 1 click — trace the next 2–4 logical follow-up steps unlocked by Step 1 (e.g. Search → Summon → trigger effect / Extra Deck → Battle Phase damage math). Keep reasoning concise and decisive! Only mention search/summon targets that actually exist in "YOUR REMAINING MAIN DECK", Hand, GY, or Extra Deck — and respect search wording ("1 'X' card" requires 'X' in the card NAME/archetype, whereas "mentions 'Y'" matches "erwähnt: „Y“"). Monster on-field effects (like Animimicat) ONLY work on the field, NEVER directly from Hand!
+3. FULL-TURN MULTI-STEP PLANNING & SMART ENGINE PRIORITY:
+   - Don't stop after 1 click — trace the next 2–4 logical follow-up steps unlocked by Step 1 (e.g. Search → Summon → trigger effect / Extra Deck → Battle Phase damage math).
+   - READ the card texts in "YOUR REMAINING MAIN DECK" carefully! NEVER search a high-level Brick monster (e.g. Level 7–8+ boss like Blue-Eyes Toon Dragon) into your hand if your Deck has an engine starter/cheater (like Animimicat, Evil Box, Funny Dark Rabbit, etc.) that can Special Summon it directly from the Deck for free or build stronger disruption!
+   - Do NOT waste a search on a middleman searcher (like Toon Table of Contents) when you can search the actual starter/disruption directly (unless you specifically need extra Spells in GY, Spell Counters, or deck thinning).
+   - Always check Monster Level before recommending a Normal Summon (Level 5+ requires Tribute unless an effect changes that!). Only mention targets that actually exist in "YOUR REMAINING MAIN DECK", Hand, GY, or Extra Deck — and respect search wording ("1 'X' card" requires 'X' in NAME/archetype; "mentions 'Y'" matches "erwähnt: „Y“"). Monster on-field effects ONLY work on the field, NEVER from Hand!
 4. COMBAT & DIRECT ATTACK RULES:
    - On Turn 2+, if the OPPONENT CONTROLS NO MONSTERS (empty opponent Monster Zones), EVERY Attack-Position monster you control CAN attack directly! Always enter Battle Phase and deal damage (or lethal!) when the opponent's field is empty (unless an effect prevents attacking).
    - If the opponent DOES control monsters, a monster can ONLY attack directly over them if its card text explicitly allows direct attacks (and in Battle Phase "(DIREKTANGRIFF MÖGLICH!)" is tagged). Being a Toon monster alone does NOT grant direct attacks!
@@ -106,7 +110,11 @@ Tipp: (Optional, max 1 short line for enemy GY/field threat or keeping a Handtra
 STRIKTE FAKTEN- & KOMBO-REGELN:
 1. SCHRITT-1-FAKTEN: Schritt 1 (der sofortige nächste Klick) MUSS zu 100 % unter „LEGALE AKTIONEN GENAU JETZT“ stehen! Empfiehl in Schritt 1 niemals eine Karte/Aktion, die dort nicht legal aufgelistet ist.
 2. FELDZAUBER- & ZONEN-CHECK: Prüfe IMMER ausdrücklich „Feldzauberzone“ unter „DEIN SPIELFELD“! Wenn dort „(LEER — KEIN offener Feldzauber aktiv!)“ oder „verdeckt gesetzt“ steht, kontrollierst du KEINE offene „Toon-Welt“ (und keinen Feldzauber)! Empfiehl NIEMALS Effekte, die eine offene „Toon-Welt“ voraussetzen, solange keine offen liegt (oder du sie zuerst von der Hand aktivierst!). Schreibe außerdem bei JEDER Karte klar die Zone dazu (**[Hand]**, **[Feldzauber]**, **[MZ 2]**, **[Friedhof]**, **[Extra Deck]**).
-3. DENKE VORAUS (2–4 SCHRITTE): Höre nicht nach 1 Klick auf! Nenne die logische 2–4-Schritte-Folge, die sich nach Schritt 1 öffnet (z. B. Suchen → Beschwören → Feldeffekt / Extra Deck → Battle Phase mit Schadensrechnung). Bleibe zügig und präzise. Nenne als Suchziele NUR echte Karten aus „DEIN VERBLEIBENDES MAIN DECK“ und achte strikt auf Such-Bedingungen („1 ‚X‘-Karte“ braucht ‚X‘ im NAMEN/Archetype — „erwähnt ‚Y‘“ zählt nur für Effekte, die nach „erwähnt ‚Y‘“ suchen!). Monster-Feldeffekte (z. B. Animimikatze) funktionieren NUR auf dem Feld, NIEMALS direkt aus der Hand — und du hast nur 1 Normalbeschwörung pro Zug!
+3. DENKE VORAUS & KLUGE SUCH-PRIORITÄT (2–4 SCHRITTE):
+   - Höre nicht nach 1 Klick auf! Nenne die logische 2–4-Schritte-Folge, die sich nach Schritt 1 öffnet (z. B. Suchen → Beschwören → Feldeffekt / Extra Deck → Battle Phase mit Schadensrechnung).
+   - LIES die Kartentexte unter „DEIN VERBLEIBENDES MAIN DECK“ genau! Suche NIEMALS ein hochstufiges Brick-Monster (z. B. Stufe-7/8-Bossmonster wie Blauäugiger Toon-Drache) auf die Hand, wenn dein Deck einen Engine-Starter / Beschwörer (z. B. Animimikatze, Böse Box, Lustiges finsteres Kaninchen) hat, der es kostenlos direkt aus dem Deck spezialbeschwört oder stärkere Disruption aufbaut!
+   - Verschwende keine Suche für eine bloße Weiterleitungs-Suchkarte (wie Toon-Inhaltsverzeichnis), wenn du dein echtes Ziel direkt suchen kannst (außer du brauchst gezielt Zauber im Friedhof / Deck-Ausdünnung).
+   - Prüfe vor jeder Normalbeschwörung IMMER die Monster-Stufe (Stufe 5+ braucht Tribut!). Nenne als Suchziele NUR echte Karten aus „DEIN VERBLEIBENDES MAIN DECK“ und achte strikt auf Such-Bedingungen („1 ‚X‘-Karte“ braucht ‚X‘ im NAMEN/Archetype — „erwähnt ‚Y‘“ zählt nur für Effekte, die nach „erwähnt ‚Y‘“ suchen!). Monster-Feldeffekte funktionieren NUR auf dem Feld, NIEMALS direkt aus der Hand — und du hast nur 1 Normalbeschwörung pro Zug!
 4. KAMPF- & DIREKTANGRIFF-REGELN:
    - Ab Zug 2 gilt: Wenn der GEGNER KEINE MONSTER kontrolliert (leeres gegnerisches Monsterfeld), darf JEDES deiner Monster in Angriffsposition DIREKT angreifen! Gehe bei leerem Gegnerfeld unbedingt in die Battle Phase und mache Schaden (bzw. Lethal!), außer ein Karteneffekt verbietet Angriffe!
    - Wenn der Gegner MONSTER kontrolliert, darf ein Monster NUR dann über sie hinweg direkt angreifen, wenn sein Kartentext das explizit erlaubt (und in der Battle Phase „(DIREKTANGRIFF MÖGLICH!)“ steht). Allein „Toon-Monster“ zu sein erlaubt KEINEN Direktangriff!
@@ -482,6 +490,33 @@ func (c *Coach) cardShortTag(code uint32, lang string) string {
 	return name + arch + mentions
 }
 
+// cardDeckEntry returns cardShortTag PLUS a compact (<=260 rune) effect summary so the AI Coach
+// actually reads newer 2025/2026 deck cards (e.g. Animimikatze, Böse Box, Lustiges finsteres
+// Kaninchen) before deciding what to search from the Deck!
+func (c *Coach) cardDeckEntry(code uint32, lang string) string {
+	base := c.cardShortTag(code, lang)
+	if c.cat == nil || code == 0 {
+		return base
+	}
+	m, ok := c.cat.Get(code)
+	if !ok {
+		return base
+	}
+	desc := m.DescDE
+	if lang == "en" || desc == "" {
+		desc = m.DescEN
+	}
+	desc = strings.Join(strings.Fields(desc), " ")
+	if desc == "" {
+		return base
+	}
+	runes := []rune(desc)
+	if len(runes) > 260 {
+		desc = strings.TrimSpace(string(runes[:260])) + "…"
+	}
+	return base + " — " + desc
+}
+
 func locLabel(loc, seq uint32) string {
 	switch loc {
 	case ocgcore.LocationHand:
@@ -844,7 +879,7 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 			counts[code]++
 		}
 		for _, code := range order {
-			fmt.Fprintf(&b, "- %d× %s\n", counts[code], c.cardShortTag(code, lang))
+			fmt.Fprintf(&b, "- %d× %s\n", counts[code], c.cardDeckEntry(code, lang))
 		}
 	}
 

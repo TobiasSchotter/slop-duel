@@ -1376,7 +1376,7 @@ export const PromptModal: React.FC<Props> = ({
                     <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
-                      autoFocus
+                      autoFocus={typeof window !== 'undefined' && window.matchMedia('(pointer: fine)').matches}
                       value={cardQuery}
                       onChange={(e) => setCardQuery(e.target.value)}
                       placeholder={

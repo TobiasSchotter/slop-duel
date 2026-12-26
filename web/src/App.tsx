@@ -104,7 +104,24 @@ class UIErrorBoundary extends React.Component<
 }
 
 export const App: React.FC = () => {
-  const [lang, setLang] = useState<Lang>('de');
+  const [lang, setLang] = useState<Lang>(() => {
+    try {
+      return localStorage.getItem('slop_duel_lang_v1') === 'en' ? 'en' : 'de';
+    } catch {
+      return 'de';
+    }
+  });
+  const toggleLang = () => {
+    setLang((cur) => {
+      const next: Lang = cur === 'de' ? 'en' : 'de';
+      try {
+        localStorage.setItem('slop_duel_lang_v1', next);
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
   const [tab, setTab] = useState<Tab>('duel');
   const [beginnerHelp, setBeginnerHelp] = useState(true);
   const [decks, setDecks] = useState<Deck[]>([]);
@@ -467,8 +484,8 @@ export const App: React.FC = () => {
   return (
     <div className={`${inLiveDuelView ? 'h-dvh-safe overflow-hidden' : 'min-h-dvh-safe'} flex flex-col bg-obsidian text-slate-100`}>
       {/* Top Navbar */}
-      <header className="safe-top h-11 px-2.5 sm:px-4 bg-abyss/95 border-b border-borderline flex items-center justify-between gap-2 sticky top-0 z-20 backdrop-blur">
-        <div className="flex items-center gap-2 min-w-0">
+      <header className="safe-top h-11 px-2 sm:px-4 bg-abyss/95 border-b border-borderline flex items-center justify-between gap-1.5 sm:gap-2 sticky top-0 z-20 backdrop-blur">
+        <div className="flex items-center gap-1 sm:gap-2 min-w-0">
           <a
             href="https://slopgranate.de"
             className="p-1.5 rounded-lg text-slate-400 hover:text-gold hover:bg-panel transition shrink-0"
@@ -476,45 +493,51 @@ export const App: React.FC = () => {
           >
             <Home className="w-4 h-4" />
           </a>
-          <button onClick={() => setTab('duel')} className="flex items-center gap-2 shrink-0">
-            <img src="/icon.svg" alt="" className="w-6 h-6" />
+          <button onClick={() => setTab('duel')} className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <img src="/icon.svg" alt="" className="w-6 h-6 shrink-0" />
             <div className="text-left leading-tight flex items-baseline gap-2">
-              <div className="font-black tracking-wide text-gold text-sm">YGO-DUEL</div>
+              <div className="hidden xs:block sm:block font-black tracking-wide text-gold text-xs sm:text-sm whitespace-nowrap">
+                YGO-DUEL
+              </div>
               <div className="hidden xl:block text-[10px] text-slate-400">{t('appSubtitle', lang)}</div>
             </div>
           </button>
 
-          <nav className="flex items-center gap-1 ml-1 sm:ml-2">
+          <nav className="flex items-center gap-0.5 sm:gap-1 ml-0.5 sm:ml-2">
             <NavBtn
               active={tab === 'duel'}
               onClick={() => setTab('duel')}
-              icon={<Swords className="w-4 h-4" />}
+              icon={<Swords className="w-4 h-4 shrink-0" />}
               label={t('navDuel', lang)}
+              shortLabel={t('navDuel', lang)}
               badge={duelState && duelState.winner == null ? (duelState.mode === 'pvp' ? 'PvP' : 'LIVE') : undefined}
             />
             <NavBtn
               active={tab === 'decks'}
               onClick={() => setTab('decks')}
-              icon={<Layers className="w-4 h-4" />}
+              icon={<Layers className="w-4 h-4 shrink-0" />}
               label={t('navDecks', lang)}
+              shortLabel="Decks"
             />
             <NavBtn
               active={tab === 'rules'}
               onClick={() => setTab('rules')}
-              icon={<BookOpen className="w-4 h-4" />}
+              icon={<BookOpen className="w-4 h-4 shrink-0" />}
               label={t('navRules', lang)}
+              shortLabel={lang === 'de' ? 'Regeln' : 'Rules'}
             />
           </nav>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           <InstallPwaButton lang={lang} />
           <button
-            onClick={() => setLang(lang === 'de' ? 'en' : 'de')}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-panel hover:bg-slate-800 border border-borderline text-xs font-bold text-slate-200 transition"
+            type="button"
+            onClick={toggleLang}
+            className="shrink-0 whitespace-nowrap inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg bg-panel hover:bg-slate-800 border border-borderline text-[11px] sm:text-xs font-bold text-slate-200 transition active:scale-95"
             title="Sprache wechseln / Switch Language"
           >
-            <Globe className="w-3.5 h-3.5 text-cyanfx" />
+            <Globe className="w-3.5 h-3.5 text-cyanfx shrink-0 hidden sm:inline" />
             <span className={lang === 'de' ? 'text-gold' : 'text-slate-400'}>DE</span>
             <span className="text-slate-600">/</span>
             <span className={lang === 'en' ? 'text-gold' : 'text-slate-400'}>EN</span>
@@ -656,20 +679,23 @@ const NavBtn: React.FC<{
   onClick: () => void;
   icon: React.ReactNode;
   label: string;
+  shortLabel?: string;
   badge?: string;
-}> = ({ active, onClick, icon, label, badge }) => (
+}> = ({ active, onClick, icon, label, shortLabel, badge }) => (
   <button
+    type="button"
     onClick={onClick}
-    className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-bold transition border ${
+    className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition border shrink-0 whitespace-nowrap ${
       active
         ? 'bg-gold/15 border-gold/50 text-gold'
         : 'bg-transparent border-transparent text-slate-400 hover:text-white hover:bg-panel'
     }`}
   >
     {icon}
-    <span>{label}</span>
+    <span className="hidden sm:inline">{label}</span>
+    <span className="sm:hidden">{shortLabel || label}</span>
     {badge && (
-      <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-black">
+      <span className="px-1 sm:px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-black">
         {badge}
       </span>
     )}

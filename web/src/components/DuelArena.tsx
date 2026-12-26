@@ -523,6 +523,10 @@ export const DuelArena: React.FC<Props> = ({
     });
   };
   const handleCardClick = (cv: CardView) => {
+    // Prevent stray mobile virtual keyboard popups when tapping board/hand cards
+    if (document.activeElement instanceof HTMLElement && document.activeElement.tagName === 'INPUT') {
+      document.activeElement.blur();
+    }
     if (!cv.hidden && cv.code) {
       setInspectCard({ code: cv.code, live: cv });
     }
@@ -563,6 +567,10 @@ export const DuelArena: React.FC<Props> = ({
         code: cv.code,
         actions: acts,
       });
+    } else if (!cv.hidden && cv.code && typeof window !== 'undefined' && window.innerWidth < 1024) {
+      // On mobile/tablet, tapping any non-playable card (e.g. opponent monster or face-up spell)
+      // immediately opens the clean bottom-sheet Card Inspector!
+      setMobilePanel('inspector');
     }
   };
 
@@ -1770,7 +1778,19 @@ export const DuelArena: React.FC<Props> = ({
                       : 'Choose an action:'}
                 </div>
               </div>
-              <button onClick={() => setActionMenu(null)} className="text-slate-400 hover:text-white">
+              {!actionMenu.grid && actionMenu.code > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInspectCard({ code: actionMenu.code });
+                    setMobilePanel('inspector');
+                  }}
+                  className="lg:hidden px-2.5 py-1 rounded-lg bg-cyan-950/80 border border-cyanfx/60 text-cyan-200 text-xs font-bold shrink-0"
+                >
+                  Info
+                </button>
+              )}
+              <button onClick={() => setActionMenu(null)} className="text-slate-400 hover:text-white p-1">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1902,18 +1922,31 @@ export const DuelArena: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Mobile Inspector Drawer */}
+      {/* Mobile Inspector Bottom Sheet (ergonomic one-handed S26 Ultra view!) */}
       {mobilePanel === 'inspector' && (
-        <div className="lg:hidden fixed inset-0 z-30 bg-black/60 flex justify-end" onClick={() => setMobilePanel('none')}>
+        <div
+          className="lg:hidden fixed inset-0 z-40 bg-black/65 backdrop-blur-[2px] flex items-end justify-center"
+          onClick={() => setMobilePanel('none')}
+        >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-[88vw] max-w-sm h-full bg-panel border-l border-borderline flex flex-col"
+            className="w-full max-w-lg h-[78dvh] bg-panel border-t border-gold/50 rounded-t-2xl flex flex-col shadow-2xl safe-bottom overflow-hidden"
           >
-            <div className="px-3 py-2.5 bg-abyss border-b border-borderline flex justify-between items-center">
-              <span className="font-bold text-xs text-slate-200">{t('cardInspector', lang)}</span>
-              <button onClick={() => setMobilePanel('none')}><X className="w-4 h-4" /></button>
+            <div className="pt-2 pb-1 flex justify-center shrink-0">
+              <div className="w-10 h-1 rounded-full bg-slate-600" />
             </div>
-            <div className="flex-1 overflow-hidden">
+            <div className="px-4 py-2 bg-abyss/80 border-b border-borderline flex justify-between items-center shrink-0">
+              <span className="font-bold text-xs text-gold uppercase tracking-wider">{t('cardInspector', lang)}</span>
+              <button
+                type="button"
+                onClick={() => setMobilePanel('none')}
+                className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1"
+              >
+                <X className="w-3.5 h-3.5" />
+                {lang === 'de' ? 'Schließen' : 'Close'}
+              </button>
+            </div>
+            <div className="flex-1 min-h-0 overflow-hidden">
               <CardInspector
                 cardId={inspectCard?.code || null}
                 liveCard={inspectCard?.live}

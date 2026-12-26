@@ -119,12 +119,11 @@ export const InstallPwaButton: React.FC<InstallPwaButtonProps> = ({ lang }) => {
         type="button"
         onClick={handleInstallClick}
         disabled={installing}
-        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-gold/15 hover:bg-gold/25 border border-gold/45 text-xs font-bold text-gold transition active:scale-95 disabled:opacity-60"
+        className="shrink-0 inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg bg-gold/15 hover:bg-gold/25 border border-gold/45 text-xs font-bold text-gold transition active:scale-95 disabled:opacity-60"
         title={label}
       >
         <Download className="w-3.5 h-3.5 shrink-0" />
         <span className="hidden sm:inline">{label}</span>
-        <span className="sm:hidden">App</span>
       </button>
     );
   }
