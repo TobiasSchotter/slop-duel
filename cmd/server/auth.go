@@ -339,6 +339,15 @@ func (s *Server) handleGoogleStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Ensure CSRF state cookie is always set on the exact same origin as PUBLIC_BASE_URL callback
+	// (fixes starting Google login from localhost:8002 SSH tunnel while callback goes to duel.slopgranate.de).
+	if pub := strings.TrimRight(strings.TrimSpace(s.publicBaseURL), "/"); pub != "" {
+		if u, err := url.Parse(pub); err == nil && u.Host != "" && !strings.EqualFold(u.Host, r.Host) {
+			http.Redirect(w, r, pub+"/api/auth/google/start", http.StatusFound)
+			return
+		}
+	}
+
 	rawState := make([]byte, 24)
 	if _, err := rand.Read(rawState); err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -386,7 +395,8 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.URL.Query().Get("error") != "" {
+	if oauthErr := r.URL.Query().Get("error"); oauthErr != "" {
+		log.Printf("google oauth callback returned error=%q desc=%q", oauthErr, r.URL.Query().Get("error_description"))
 		http.Redirect(w, r, "/unlock?err=google_failed", http.StatusSeeOther)
 		return
 	}
@@ -395,6 +405,7 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 	code := r.URL.Query().Get("code")
 	stateCookie, err := r.Cookie(oauthStateCookieName)
 	if err != nil || stateParam == "" || code == "" || !hmac.Equal([]byte(stateCookie.Value), []byte(stateParam)) {
+		log.Printf("google oauth state check failed: cookie_err=%v has_state=%v has_code=%v host=%s", err, stateParam != "", code != "", r.Host)
 		http.Redirect(w, r, "/unlock?err=google_failed", http.StatusSeeOther)
 		return
 	}
@@ -434,6 +445,7 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 		AccessToken string `json:"access_token"`
 	}
 	if err := json.NewDecoder(io.LimitReader(tokenResp.Body, 1<<16)).Decode(&tokenPayload); err != nil || tokenPayload.AccessToken == "" {
+		log.Printf("google oauth token decode failed: err=%v has_access_token=%v", err, tokenPayload.AccessToken != "")
 		http.Redirect(w, r, "/unlock?err=google_failed", http.StatusSeeOther)
 		return
 	}
@@ -455,6 +467,8 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 	defer uiResp.Body.Close()
 
 	if uiResp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(uiResp.Body, 256))
+		log.Printf("google oauth userinfo status=%d body=%s", uiResp.StatusCode, string(body))
 		http.Redirect(w, r, "/unlock?err=google_failed", http.StatusSeeOther)
 		return
 	}
@@ -466,6 +480,7 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 		Picture string `json:"picture"`
 	}
 	if err := json.NewDecoder(io.LimitReader(uiResp.Body, 1<<16)).Decode(&info); err != nil || strings.TrimSpace(info.Sub) == "" {
+		log.Printf("google oauth userinfo decode failed: err=%v has_sub=%v", err, strings.TrimSpace(info.Sub) != "")
 		http.Redirect(w, r, "/unlock?err=google_failed", http.StatusSeeOther)
 		return
 	}
@@ -477,6 +492,7 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 			s.hasGuestCookie(r) ||
 			s.isGoogleEmailAllowed(info.Email)
 		if !allowed {
+			log.Printf("google oauth denied by allowlist gate (allowed_count=%d)", len(s.googleAllowedEmails))
 			http.Redirect(w, r, "/unlock?err=google_denied", http.StatusSeeOther)
 			return
 		}
@@ -491,6 +507,7 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 
 	tok, err := s.accounts.CreateSession(user.ID, sessionTTL)
 	if err != nil {
+		log.Printf("google oauth create session error: %v", err)
 		http.Redirect(w, r, "/unlock?err=google_failed", http.StatusSeeOther)
 		return
 	}
