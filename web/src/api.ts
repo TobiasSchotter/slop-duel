@@ -1,4 +1,15 @@
-import { BoardState, CardMeta, Deck, Lang, PvPRoomView } from './types';
+import {
+  AuthMeResponse,
+  AuthUser,
+  BoardState,
+  CardMeta,
+  Deck,
+  Lang,
+  LeaderboardResponse,
+  MatchRecord,
+  PvPRoomView,
+  UserStats,
+} from './types';
 
 export async function fetchHealth(): Promise<{ ok: boolean; cards: number; coach_enabled: boolean }> {
   const res = await fetch('/api/health');
@@ -151,6 +162,7 @@ export async function createPvPRoom(req: {
   name: string;
   deck_id: string;
   format: 'mr5' | 'classic';
+  match_format?: 'bo1' | 'bo3';
   turn_timer_sec: number;
   allow_coach: boolean;
 }): Promise<{
@@ -188,6 +200,73 @@ export async function joinPvPRoom(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(req),
   });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+// ---------------- Optional Accounts, Google OAuth & Stats API ----------------
+
+export async function fetchAuthMe(): Promise<AuthMeResponse> {
+  const res = await fetch('/api/auth/me');
+  if (!res.ok) return { user: null, google_enabled: false, passcode_required: false };
+  return res.json();
+}
+
+export async function registerLocalAccount(req: {
+  username: string;
+  display_name?: string;
+  password: string;
+}): Promise<{ user: AuthUser }> {
+  const res = await fetch('/api/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(req),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+export async function loginLocalAccount(req: {
+  username: string;
+  password: string;
+}): Promise<{ user: AuthUser }> {
+  const res = await fetch('/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(req),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+export async function logoutAccount(): Promise<void> {
+  await fetch('/api/auth/logout', { method: 'POST' });
+}
+
+export async function fetchMyStats(): Promise<{
+  stats: UserStats;
+  history: MatchRecord[];
+  favorites: string[];
+}> {
+  const res = await fetch('/api/stats/me');
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+export async function saveCloudFavorites(favorites: string[]): Promise<void> {
+  await fetch('/api/stats/favorites', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ favorites }),
+  });
+}
+
+export async function fetchLeaderboard(): Promise<LeaderboardResponse> {
+  const res = await fetch('/api/stats/leaderboard');
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
   return data;

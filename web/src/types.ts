@@ -233,8 +233,12 @@ export interface PvPSeatView {
 export interface PvPRoomView {
   code: string;
   invite_token?: string;
-  status: 'waiting' | 'playing' | 'finished';
+  status: 'waiting' | 'playing' | 'between_games' | 'finished';
   format: 'mr5' | 'classic' | string;
+  match_format: 'bo1' | 'bo3';
+  series_wins: [number, number]; // viewer-relative: [myWins, oppWins]
+  game_number: number;
+  series_winner?: number | null; // viewer-relative: 0 = me, 1 = opp
   turn_timer_sec: number;
   allow_coach: boolean;
   my_seat: number;
@@ -248,6 +252,89 @@ export interface PvPTimerTick {
   opponent_remaining_sec: number;
   turn_timer_sec: number;
   active_player: number;
+}
+
+export interface AuthUser {
+  id: number;
+  username: string;
+  display_name: string;
+  email?: string;
+  avatar_url?: string;
+  has_google: boolean;
+  elo: number;
+  created_at: number;
+}
+
+export interface AuthMeResponse {
+  user: AuthUser | null;
+  google_enabled: boolean;
+  passcode_required: boolean;
+}
+
+export interface MatchRecord {
+  id: number;
+  mode: 'bot' | 'pvp';
+  match_format: 'bo1' | 'bo3';
+  series_score?: string;
+  opponent_name: string;
+  my_deck_id: string;
+  my_deck_name: string;
+  opp_deck_id?: string;
+  opp_deck_name?: string;
+  difficulty?: string;
+  result: 'win' | 'loss' | 'draw';
+  turns: number;
+  my_lp: number;
+  opp_lp: number;
+  win_reason_de: string;
+  win_reason_en: string;
+  elo_delta?: number;
+  played_at: number;
+}
+
+export interface DeckStat {
+  deck_id: string;
+  deck_name: string;
+  games: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  winrate: number;
+}
+
+export interface UserStats {
+  total_games: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  winrate: number;
+  pvp_games: number;
+  pvp_wins: number;
+  bot_games: number;
+  bot_wins: number;
+  current_streak: number;
+  best_streak: number;
+  elo: number;
+  decks: DeckStat[];
+}
+
+export interface LeaderboardEntry {
+  rank: number;
+  user_id: number;
+  username: string;
+  display_name: string;
+  avatar_url?: string;
+  elo: number;
+  pvp_wins: number;
+  pvp_losses: number;
+  total_wins: number;
+  total_games: number;
+  winrate: number;
+}
+
+export interface LeaderboardResponse {
+  players: LeaderboardEntry[];
+  top_decks: DeckStat[];
 }
 
 // Engine constants matching internal/ocgcore/constants.go

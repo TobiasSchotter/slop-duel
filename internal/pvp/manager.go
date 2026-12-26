@@ -38,6 +38,7 @@ const (
 // Seat represents one player slot (0 = host, 1 = guest) in a PvP room.
 type Seat struct {
 	Index       int
+	UserID      int64
 	Token       string
 	Name        string
 	DeckID      string
@@ -48,18 +49,47 @@ type Seat struct {
 	connID      uint64
 }
 
+// MatchSeatResult holds one seat's final snapshot for match history and Elo recording.
+type MatchSeatResult struct {
+	SeatIndex   int
+	UserID      int64
+	Name        string
+	DeckID      string
+	DeckName    string
+	LP          int
+	WinReasonDE string
+	WinReasonEN string
+}
+
+// MatchCompleteEvent is emitted once when a PvP Bo1 or Bo3 match/series finishes.
+type MatchCompleteEvent struct {
+	RoomCode    string
+	MatchFormat string // "bo1" | "bo3"
+	SeriesWins  [2]int // indexed by seat 0, 1
+	WinnerSeat  int    // 0, 1, or 2 (draw)
+	Turns       int
+	Seats       [2]MatchSeatResult
+}
+
 // Room holds the full state of one 1v1 PvP lobby and live duel.
 type Room struct {
-	mu           sync.Mutex
-	Code         string
-	InviteToken  string
-	Status       string // "waiting", "playing", "finished"
-	Format       string // "mr5" or "classic"
-	TurnTimerSec int    // 0 = unlimited, >0 = seconds per turn
-	AllowCoach   bool
-	CreatedAt    time.Time
-	LastActivity time.Time
-	Seats        [2]*Seat
+	mu             sync.Mutex
+	mgr            *Manager
+	Code           string
+	InviteToken    string
+	Status         string // "waiting", "playing", "between_games", "finished"
+	Format         string // "mr5" or "classic"
+	MatchFormat    string // "bo1" or "bo3"
+	SeriesWins     [2]int // indexed by seat 0, 1
+	GameNumber     int    // starts at 1
+	SeriesWinner   *int   // seat index 0 or 1, nil while ongoing
+	LastGameWinner *int   // seat index 0, 1, or 2 (draw)
+	SeriesRecorded bool
+	TurnTimerSec   int // 0 = unlimited, >0 = seconds per turn
+	AllowCoach     bool
+	CreatedAt      time.Time
+	LastActivity   time.Time
+	Seats          [2]*Seat
 
 	sess          *duel.Session
 	firstSeat     int    // which seat (0 or 1) maps to ocgcore Player 0 in the active duel
@@ -86,8 +116,12 @@ type SeatView struct {
 type RoomView struct {
 	Code         string      `json:"code"`
 	InviteToken  string      `json:"invite_token,omitempty"`
-	Status       string      `json:"status"` // "waiting", "playing", "finished"
-	Format       string      `json:"format"` // "mr5", "classic"
+	Status       string      `json:"status"`       // "waiting", "playing", "between_games", "finished"
+	Format       string      `json:"format"`       // "mr5", "classic"
+	MatchFormat  string      `json:"match_format"` // "bo1", "bo3"
+	SeriesWins   [2]int      `json:"series_wins"`  // viewer-relative: [myWins, oppWins]
+	GameNumber   int         `json:"game_number"`
+	SeriesWinner *int        `json:"series_winner"` // viewer-relative: 0 = me, 1 = opp, nil = ongoing
 	TurnTimerSec int         `json:"turn_timer_sec"`
 	AllowCoach   bool        `json:"allow_coach"`
 	MySeat       int         `json:"my_seat"` // 0, 1, or -1 if unseated
@@ -101,8 +135,10 @@ type CreateRoomRequest struct {
 	Name         string `json:"name"`
 	DeckID       string `json:"deck_id"`
 	Format       string `json:"format"`
+	MatchFormat  string `json:"match_format,omitempty"`
 	TurnTimerSec int    `json:"turn_timer_sec"`
 	AllowCoach   bool   `json:"allow_coach"`
+	UserID       int64  `json:"-"`
 }
 
 // CreateRoomResponse is returned by POST /api/pvp/rooms.
@@ -120,6 +156,7 @@ type JoinRoomRequest struct {
 	Name        string `json:"name"`
 	DeckID      string `json:"deck_id"`
 	SeatToken   string `json:"seat_token,omitempty"`
+	UserID      int64  `json:"-"`
 }
 
 // JoinRoomResponse is returned by POST /api/pvp/rooms/{code}/join.
@@ -137,6 +174,7 @@ type ClientMessage struct {
 	Ready        bool                `json:"ready,omitempty"`
 	Want         *bool               `json:"want,omitempty"`
 	Format       string              `json:"format,omitempty"`
+	MatchFormat  string              `json:"match_format,omitempty"`
 	TurnTimerSec *int                `json:"turn_timer_sec,omitempty"`
 	AllowCoach   *bool               `json:"allow_coach,omitempty"`
 	ChainMode    string              `json:"chain_mode,omitempty"`
@@ -150,15 +188,16 @@ type outboundMsg struct {
 
 // Manager coordinates all live PvP rooms, invites, guest tokens, and duel sessions.
 type Manager struct {
-	mu          sync.RWMutex
-	cat         *catalog.Catalog
-	decks       *decks.Store
-	scriptsDir  string
-	secret      []byte
-	rooms       map[string]*Room
-	idleTimeout time.Duration
-	stopCh      chan struct{}
-	stopOnce    sync.Once
+	mu              sync.RWMutex
+	cat             *catalog.Catalog
+	decks           *decks.Store
+	scriptsDir      string
+	secret          []byte
+	rooms           map[string]*Room
+	idleTimeout     time.Duration
+	stopCh          chan struct{}
+	stopOnce        sync.Once
+	OnMatchComplete func(ev MatchCompleteEvent)
 }
 
 // NewManager creates a PvP room manager and starts the idle-room reaper.
@@ -259,6 +298,15 @@ func normalizeFormat(f string) string {
 		return "classic"
 	default:
 		return "mr5"
+	}
+}
+
+func normalizeMatchFormat(mf string) string {
+	switch strings.ToLower(strings.TrimSpace(mf)) {
+	case "bo3":
+		return "bo3"
+	default:
+		return "bo1"
 	}
 }
 
@@ -424,6 +472,7 @@ func (m *Manager) CreateRoom(req CreateRoomRequest) (*CreateRoomResponse, error)
 	now := time.Now()
 	hostSeat := &Seat{
 		Index:  0,
+		UserID: req.UserID,
 		Token:  randomTokenHex(16),
 		Name:   sanitizeName(req.Name, "Spieler 1"),
 		DeckID: deckID,
@@ -444,10 +493,13 @@ func (m *Manager) CreateRoom(req CreateRoomRequest) (*CreateRoomResponse, error)
 	}
 	inv := m.InviteToken(code)
 	r := &Room{
+		mgr:          m,
 		Code:         code,
 		InviteToken:  inv,
 		Status:       "waiting",
 		Format:       normalizeFormat(req.Format),
+		MatchFormat:  normalizeMatchFormat(req.MatchFormat),
+		GameNumber:   1,
 		TurnTimerSec: timerSec,
 		AllowCoach:   req.AllowCoach,
 		CreatedAt:    now,
@@ -499,6 +551,9 @@ func (m *Manager) JoinRoom(code string, req JoinRoomRequest, requireInvite bool)
 	if req.SeatToken != "" {
 		for idx, s := range r.Seats {
 			if s != nil && hmac.Equal([]byte(s.Token), []byte(req.SeatToken)) {
+				if req.UserID > 0 && s.UserID == 0 {
+					s.UserID = req.UserID
+				}
 				view := r.buildViewLocked(idx)
 				r.mu.Unlock()
 				return &JoinRoomResponse{
@@ -517,6 +572,7 @@ func (m *Manager) JoinRoom(code string, req JoinRoomRequest, requireInvite bool)
 
 	guestSeat := &Seat{
 		Index:  1,
+		UserID: req.UserID,
 		Token:  randomTokenHex(16),
 		Name:   sanitizeName(req.Name, "Gast"),
 		DeckID: deckID,
@@ -630,6 +686,7 @@ func (m *Manager) HandleMessage(code string, seatIdx int, msg ClientMessage) err
 	r.LastActivity = time.Now()
 
 	var msgs []outboundMsg
+	var completeEv *MatchCompleteEvent
 	var err error
 
 	switch msg.Type {
@@ -646,6 +703,8 @@ func (m *Manager) HandleMessage(code string, seatIdx int, msg ClientMessage) err
 		seat.DeckID = deckID
 		if r.Status == "waiting" {
 			seat.Ready = false
+		} else if r.Status == "between_games" {
+			seat.RematchWant = false
 		}
 		msgs = r.collectRoomBroadcastLocked()
 
@@ -668,6 +727,9 @@ func (m *Manager) HandleMessage(code string, seatIdx int, msg ClientMessage) err
 		}
 		if msg.Format != "" {
 			r.Format = normalizeFormat(msg.Format)
+		}
+		if msg.MatchFormat != "" {
+			r.MatchFormat = normalizeMatchFormat(msg.MatchFormat)
 		}
 		if msg.TurnTimerSec != nil {
 			t := *msg.TurnTimerSec
@@ -701,10 +763,18 @@ func (m *Manager) HandleMessage(code string, seatIdx int, msg ClientMessage) err
 
 		if r.Seats[0] != nil && r.Seats[1] != nil && r.Seats[0].Ready && r.Seats[1].Ready {
 			r.firstSeat = randomBit()
+			r.SeriesWins = [2]int{0, 0}
+			r.GameNumber = 1
+			r.SeriesWinner = nil
+			r.LastGameWinner = nil
+			r.SeriesRecorded = false
 			if startErr := m.startDuelLocked(r); startErr != nil {
 				seat.Ready = false
 				err = startErr
 				break
+			}
+			if r.sess != nil && r.sess.Winner() != nil {
+				completeEv = m.finishGameLocked(r)
 			}
 			msgs = append(r.collectRoomBroadcastLocked(), r.collectStateBroadcastLocked()...)
 		} else {
@@ -727,8 +797,7 @@ func (m *Manager) HandleMessage(code string, seatIdx int, msg ClientMessage) err
 		}
 		r.syncTimerTurnLocked()
 		if r.sess.Winner() != nil {
-			r.Status = "finished"
-			r.stopTimerLocked()
+			completeEv = m.finishGameLocked(r)
 			msgs = append(r.collectRoomBroadcastLocked(), r.collectStateBroadcastLocked()...)
 		} else {
 			msgs = r.collectStateBroadcastLocked()
@@ -756,12 +825,11 @@ func (m *Manager) HandleMessage(code string, seatIdx int, msg ClientMessage) err
 		}
 		player := r.seatToPlayer(seatIdx)
 		r.sess.SurrenderPlayer(player)
-		r.Status = "finished"
-		r.stopTimerLocked()
+		completeEv = m.finishGameLocked(r)
 		msgs = append(r.collectRoomBroadcastLocked(), r.collectStateBroadcastLocked()...)
 
 	case "rematch":
-		if r.Status != "finished" {
+		if r.Status != "finished" && r.Status != "between_games" {
 			err = errors.New("Rematch erst nach Duell-Ende möglich")
 			break
 		}
@@ -771,12 +839,31 @@ func (m *Manager) HandleMessage(code string, seatIdx int, msg ClientMessage) err
 			seat.RematchWant = !seat.RematchWant
 		}
 		if r.Seats[0] != nil && r.Seats[1] != nil && r.Seats[0].RematchWant && r.Seats[1].RematchWant {
-			r.firstSeat = 1 - r.firstSeat // swap who goes first!
+			if r.Status == "between_games" {
+				r.GameNumber++
+				// Official TCG rule: loser of the previous game goes first!
+				if r.LastGameWinner != nil && (*r.LastGameWinner == 0 || *r.LastGameWinner == 1) {
+					r.firstSeat = 1 - *r.LastGameWinner
+				} else {
+					r.firstSeat = 1 - r.firstSeat
+				}
+			} else {
+				// Fresh series after "finished"
+				r.SeriesWins = [2]int{0, 0}
+				r.GameNumber = 1
+				r.SeriesWinner = nil
+				r.LastGameWinner = nil
+				r.SeriesRecorded = false
+				r.firstSeat = 1 - r.firstSeat // swap who goes first!
+			}
 			r.Seats[0].RematchWant = false
 			r.Seats[1].RematchWant = false
 			if startErr := m.startDuelLocked(r); startErr != nil {
 				err = startErr
 				break
+			}
+			if r.sess != nil && r.sess.Winner() != nil {
+				completeEv = m.finishGameLocked(r)
 			}
 			msgs = append(r.collectRoomBroadcastLocked(), r.collectStateBroadcastLocked()...)
 		} else {
@@ -793,7 +880,104 @@ func (m *Manager) HandleMessage(code string, seatIdx int, msg ClientMessage) err
 		return err
 	}
 	flushOutbound(msgs)
+	m.emitMatchComplete(completeEv)
 	return nil
+}
+
+func (m *Manager) emitMatchComplete(ev *MatchCompleteEvent) {
+	if ev != nil && m.OnMatchComplete != nil {
+		m.OnMatchComplete(*ev)
+	}
+}
+
+func (m *Manager) deckDisplayName(id string) string {
+	if d, ok := m.validateDeckID(id); ok {
+		if d.NameDE != "" {
+			return d.NameDE
+		}
+		if d.NameEN != "" {
+			return d.NameEN
+		}
+	}
+	return id
+}
+
+func (m *Manager) finishGameLocked(r *Room) *MatchCompleteEvent {
+	r.stopTimerLocked()
+	if r.sess == nil {
+		return nil
+	}
+	wPtr := r.sess.Winner()
+	if wPtr == nil {
+		return nil
+	}
+	winnerPlayer := *wPtr
+	winnerSeat := 2 // draw
+	if winnerPlayer == 0 || winnerPlayer == 1 {
+		winnerSeat = r.playerToSeat(winnerPlayer)
+		r.SeriesWins[winnerSeat]++
+	}
+	lgw := winnerSeat
+	r.LastGameWinner = &lgw
+	if r.Seats[0] != nil {
+		r.Seats[0].RematchWant = false
+	}
+	if r.Seats[1] != nil {
+		r.Seats[1].RematchWant = false
+	}
+
+	targetWins := 1
+	if r.MatchFormat == "bo3" {
+		targetWins = 2
+	}
+
+	if winnerSeat < 2 && r.SeriesWins[winnerSeat] >= targetWins {
+		sw := winnerSeat
+		r.SeriesWinner = &sw
+		r.Status = "finished"
+		if !r.SeriesRecorded {
+			r.SeriesRecorded = true
+			ev := m.buildMatchCompleteLocked(r, winnerSeat)
+			return &ev
+		}
+		return nil
+	}
+
+	// Bo3 still ongoing, or draw -> allow side-decking / next game
+	r.Status = "between_games"
+	return nil
+}
+
+func (m *Manager) buildMatchCompleteLocked(r *Room, winnerSeat int) MatchCompleteEvent {
+	ev := MatchCompleteEvent{
+		RoomCode:    r.Code,
+		MatchFormat: r.MatchFormat,
+		SeriesWins:  r.SeriesWins,
+		WinnerSeat:  winnerSeat,
+	}
+	if r.sess != nil {
+		ev.Turns = r.sess.TurnNumber()
+	}
+	for i := 0; i < 2; i++ {
+		if r.Seats[i] == nil {
+			continue
+		}
+		res := MatchSeatResult{
+			SeatIndex: i,
+			UserID:    r.Seats[i].UserID,
+			Name:      r.Seats[i].Name,
+			DeckID:    r.Seats[i].DeckID,
+			DeckName:  m.deckDisplayName(r.Seats[i].DeckID),
+		}
+		if r.sess != nil {
+			st := r.sess.SnapshotFor(r.seatToPlayer(i))
+			res.LP = st.Players[0].LP
+			res.WinReasonDE = st.WinReasonDE
+			res.WinReasonEN = st.WinReasonEN
+		}
+		ev.Seats[i] = res
+	}
+	return ev
 }
 
 func (m *Manager) startDuelLocked(r *Room) error {
@@ -849,9 +1033,7 @@ func (m *Manager) startDuelLocked(r *Room) error {
 	}
 	r.turnRemaining = [2]int{r.TurnTimerSec, r.TurnTimerSec}
 
-	if r.sess.Winner() != nil {
-		r.Status = "finished"
-	} else if r.TurnTimerSec > 0 {
+	if r.sess.Winner() == nil && r.TurnTimerSec > 0 {
 		r.startTimerLocked()
 	}
 	return nil
@@ -859,6 +1041,10 @@ func (m *Manager) startDuelLocked(r *Room) error {
 
 func (r *Room) seatToPlayer(seatIdx int) uint8 {
 	return uint8((seatIdx & 1) ^ (r.firstSeat & 1))
+}
+
+func (r *Room) playerToSeat(player int) int {
+	return (player & 1) ^ (r.firstSeat & 1)
 }
 
 func (r *Room) syncTimerTurnLocked() {
@@ -902,6 +1088,7 @@ func (r *Room) runTimer(cancel chan struct{}) {
 			return
 		case <-ticker.C:
 			var msgs []outboundMsg
+			var completeEv *MatchCompleteEvent
 			done := false
 
 			r.mu.Lock()
@@ -918,8 +1105,12 @@ func (r *Room) runTimer(cancel chan struct{}) {
 				if rem <= 0 {
 					r.turnRemaining[activePlayer] = 0
 					r.sess.TimeoutPlayer(activePlayer)
-					r.Status = "finished"
 					r.timerCancel = nil
+					if r.mgr != nil {
+						completeEv = r.mgr.finishGameLocked(r)
+					} else {
+						r.Status = "finished"
+					}
 					msgs = append(r.collectRoomBroadcastLocked(), r.collectStateBroadcastLocked()...)
 					done = true
 				} else if rem <= 15 || rem%5 == 0 {
@@ -949,6 +1140,9 @@ func (r *Room) runTimer(cancel chan struct{}) {
 			r.mu.Unlock()
 
 			flushOutbound(msgs)
+			if r.mgr != nil {
+				r.mgr.emitMatchComplete(completeEv)
+			}
 			if done {
 				return
 			}
@@ -957,10 +1151,30 @@ func (r *Room) runTimer(cancel chan struct{}) {
 }
 
 func (r *Room) buildViewLocked(viewerSeat int) RoomView {
+	seriesWins := r.SeriesWins
+	var seriesWinner *int
+	if viewerSeat == 1 {
+		seriesWins = [2]int{r.SeriesWins[1], r.SeriesWins[0]}
+		if r.SeriesWinner != nil {
+			w := *r.SeriesWinner
+			if w < 2 {
+				w = 1 - w
+			}
+			seriesWinner = &w
+		}
+	} else if r.SeriesWinner != nil {
+		w := *r.SeriesWinner
+		seriesWinner = &w
+	}
+
 	v := RoomView{
 		Code:         r.Code,
 		Status:       r.Status,
 		Format:       r.Format,
+		MatchFormat:  r.MatchFormat,
+		SeriesWins:   seriesWins,
+		GameNumber:   r.GameNumber,
+		SeriesWinner: seriesWinner,
 		TurnTimerSec: r.TurnTimerSec,
 		AllowCoach:   r.AllowCoach,
 		MySeat:       viewerSeat,

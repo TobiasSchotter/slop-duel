@@ -1,16 +1,27 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BookOpen, Globe, Home, Layers, Swords } from 'lucide-react';
-import { createPvPRoom, fetchDecks, fetchHealth, joinPvPRoom } from './api';
+import { BookOpen, Globe, Home, Layers, Swords, Trophy, User } from 'lucide-react';
+import {
+  createPvPRoom,
+  fetchAuthMe,
+  fetchDecks,
+  fetchHealth,
+  fetchMyStats,
+  joinPvPRoom,
+  saveCloudFavorites,
+} from './api';
+import { AuthModal } from './components/AuthModal';
 import { DeckBuilder } from './components/DeckBuilder';
 import { DuelArena } from './components/DuelArena';
 import { InstallPwaButton } from './components/InstallPwaButton';
 import { DuelLaunchConfig, Lobby } from './components/Lobby';
 import { HumanActionPayload } from './components/PromptModal';
 import { Regelbuch } from './components/Regelbuch';
+import { StatsView } from './components/StatsView';
+import { appendGuestMatch, clearGuestHistory, loadGuestHistory } from './guestHistory';
 import { t } from './i18n';
-import { BoardState, Deck, Lang, PvPRoomView, PvPTimerTick, ResumeState } from './types';
+import { AuthUser, BoardState, Deck, Lang, MatchRecord, PvPRoomView, PvPTimerTick, ResumeState } from './types';
 
-type Tab = 'duel' | 'decks' | 'rules';
+type Tab = 'duel' | 'decks' | 'stats' | 'rules';
 const SAVED_DUEL_KEY = 'slop_duel_saved_session_v1';
 const SAVED_PVP_KEY = 'slop_duel_pvp_session_v1';
 
@@ -133,6 +144,14 @@ export const App: React.FC = () => {
   const [rulesDrawer, setRulesDrawer] = useState(false);
   const [toast, setToast] = useState<string>('');
 
+  // Optional user account & guest local history
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [cloudFavorites, setCloudFavorites] = useState<string[] | null>(null);
+  const [guestHistory, setGuestHistory] = useState<MatchRecord[]>(() => loadGuestHistory());
+  const recordedGameKeyRef = useRef<string>('');
+
   // PvP room & connection state
   const [urlInvite] = useState(() => {
     const sp = new URLSearchParams(window.location.search);
@@ -166,7 +185,68 @@ export const App: React.FC = () => {
         if (h.cards) setTotalCards(h.cards);
       })
       .catch(() => {});
+    fetchAuthMe()
+      .then((me) => {
+        setAuthUser(me.user);
+        setGoogleEnabled(Boolean(me.google_enabled));
+        if (me.user) {
+          fetchMyStats()
+            .then((s) => {
+              if (Array.isArray(s.favorites) && s.favorites.length > 0) {
+                setCloudFavorites(s.favorites);
+              }
+            })
+            .catch(() => {});
+        }
+      })
+      .catch(() => {});
   }, [loadDecks]);
+
+  // Record finished matches to local guest history when playing without an account
+  // (Logged-in users' matches are automatically recorded server-side in SQLite!)
+  useEffect(() => {
+    if (!duelState || duelState.winner == null || authUser) return;
+    const isPvP = duelState.mode === 'pvp';
+    // In PvP Bo3, record once the entire series completes (or per Bo1 game)
+    if (isPvP && pvpRoom?.match_format === 'bo3' && pvpRoom.series_winner == null) return;
+    const key = `${isPvP ? pvpRoom?.code || 'pvp' : 'bot'}:${duelState.turn}:${duelState.players[0].lp}:${duelState.players[1].lp}:${duelState.winner}:${pvpRoom?.match_count || 0}`;
+    if (recordedGameKeyRef.current === key) return;
+    recordedGameKeyRef.current = key;
+
+    const myDeckId = isPvP
+      ? pvpRoom?.seats[pvpRoom.my_seat]?.deck_id || ''
+      : lastConfig?.playerDeckId || '';
+    const oppDeckId = isPvP ? '' : lastConfig?.botDeckId || '';
+    const myDeckObj = decks.find((d) => d.id === myDeckId);
+    const oppDeckObj = decks.find((d) => d.id === oppDeckId);
+    const effectiveWinner = isPvP && pvpRoom?.match_format === 'bo3' && pvpRoom.series_winner != null
+      ? pvpRoom.series_winner
+      : duelState.winner;
+    const result: 'win' | 'loss' | 'draw' =
+      effectiveWinner === 0 ? 'win' : effectiveWinner === 1 ? 'loss' : 'draw';
+
+    const next = appendGuestMatch({
+      mode: isPvP ? 'pvp' : 'bot',
+      match_format: isPvP && pvpRoom?.match_format === 'bo3' ? 'bo3' : 'bo1',
+      series_score:
+        isPvP && pvpRoom?.match_format === 'bo3'
+          ? `${pvpRoom.series_wins?.[0] ?? 0}-${pvpRoom.series_wins?.[1] ?? 0}`
+          : undefined,
+      opponent_name: isPvP ? duelState.opponent_name || 'Gegner' : `Bot (${duelState.difficulty})`,
+      my_deck_id: myDeckId,
+      my_deck_name: myDeckObj ? (lang === 'de' ? myDeckObj.name_de : myDeckObj.name_en) : myDeckId || 'Deck',
+      opp_deck_id: oppDeckId,
+      opp_deck_name: oppDeckObj ? (lang === 'de' ? oppDeckObj.name_de : oppDeckObj.name_en) : undefined,
+      difficulty: isPvP ? undefined : duelState.difficulty,
+      result,
+      turns: duelState.turn,
+      my_lp: duelState.players[0].lp,
+      opp_lp: duelState.players[1].lp,
+      win_reason_de: duelState.win_reason_de || '',
+      win_reason_en: duelState.win_reason_en || '',
+    });
+    setGuestHistory(next);
+  }, [duelState, authUser, pvpRoom, lastConfig, decks, lang]);
 
   // Automatically restore an active PvP room or Solo duel seamlessly after a browser refresh!
   useEffect(() => {
@@ -318,6 +398,7 @@ export const App: React.FC = () => {
     name: string;
     deckId: string;
     format: 'mr5' | 'classic';
+    matchFormat: 'bo1' | 'bo3';
     turnTimerSec: number;
     allowCoach: boolean;
   }) => {
@@ -328,6 +409,7 @@ export const App: React.FC = () => {
         name: opts.name,
         deck_id: opts.deckId,
         format: opts.format,
+        match_format: opts.matchFormat,
         turn_timer_sec: opts.turnTimerSec,
         allow_coach: opts.allowCoach,
       });
@@ -520,6 +602,13 @@ export const App: React.FC = () => {
               shortLabel="Decks"
             />
             <NavBtn
+              active={tab === 'stats'}
+              onClick={() => setTab('stats')}
+              icon={<Trophy className="w-4 h-4 shrink-0" />}
+              label={lang === 'de' ? 'Statistik' : 'Stats'}
+              shortLabel={lang === 'de' ? 'Stats' : 'Stats'}
+            />
+            <NavBtn
               active={tab === 'rules'}
               onClick={() => setTab('rules')}
               icon={<BookOpen className="w-4 h-4 shrink-0" />}
@@ -531,6 +620,31 @@ export const App: React.FC = () => {
 
         <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           <InstallPwaButton lang={lang} />
+          <button
+            type="button"
+            onClick={() => setAuthModalOpen(true)}
+            className={`shrink-0 inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg border text-[11px] sm:text-xs font-bold transition active:scale-95 ${
+              authUser
+                ? 'bg-cyan-950/60 hover:bg-cyan-900/60 border-cyan-500/50 text-cyan-100'
+                : 'bg-panel hover:bg-slate-800 border-borderline text-slate-200'
+            }`}
+            title={
+              authUser
+                ? `${authUser.display_name} (Elo ${authUser.elo})`
+                : lang === 'de'
+                  ? 'Optional anmelden (Google / Konto)'
+                  : 'Optional Sign In (Google / Account)'
+            }
+          >
+            {authUser?.avatar_url ? (
+              <img src={authUser.avatar_url} alt="" className="w-4 h-4 rounded-full object-cover shrink-0" />
+            ) : (
+              <User className="w-3.5 h-3.5 text-gold shrink-0" />
+            )}
+            <span className="hidden md:inline max-w-[90px] truncate">
+              {authUser ? authUser.display_name : lang === 'de' ? 'Login' : 'Sign In'}
+            </span>
+          </button>
           <button
             type="button"
             onClick={toggleLang}
@@ -633,6 +747,13 @@ export const App: React.FC = () => {
               onPvPSetDeck={(deckId) => sendWS({ type: 'set_deck', deck_id: deckId })}
               onPvPSetName={(name) => sendWS({ type: 'set_name', name })}
               onPvPSetSettings={(patch) => sendWS({ type: 'set_settings', ...patch })}
+              cloudFavorites={cloudFavorites}
+              onFavoritesChange={(favs) => {
+                if (authUser) {
+                  setCloudFavorites(favs);
+                  saveCloudFavorites(favs).catch(() => {});
+                }
+              }}
             />
           )}
 
@@ -645,9 +766,54 @@ export const App: React.FC = () => {
             />
           )}
 
+          {tab === 'stats' && (
+            <StatsView
+              lang={lang}
+              user={authUser}
+              decks={decks}
+              guestHistory={guestHistory}
+              onOpenAuth={() => setAuthModalOpen(true)}
+              onClearGuestHistory={() => {
+                clearGuestHistory();
+                setGuestHistory([]);
+              }}
+            />
+          )}
+
           {tab === 'rules' && <Regelbuch lang={lang} />}
         </UIErrorBoundary>
       </div>
+
+      {/* Optional Login / Account Modal */}
+      {authModalOpen && (
+        <AuthModal
+          lang={lang}
+          user={authUser}
+          googleEnabled={googleEnabled}
+          onClose={() => setAuthModalOpen(false)}
+          onAuthSuccess={(u) => {
+            setAuthUser(u);
+            setAuthModalOpen(false);
+            fetchMyStats()
+              .then((s) => {
+                if (Array.isArray(s.favorites) && s.favorites.length > 0) {
+                  setCloudFavorites(s.favorites);
+                }
+              })
+              .catch(() => {});
+            showToast(
+              lang === 'de'
+                ? `Willkommen, ${u.display_name}! Statistiken & Favoriten werden jetzt synchronisiert.`
+                : `Welcome, ${u.display_name}! Stats & favorites are now synced.`,
+            );
+          }}
+          onLogout={() => {
+            setAuthUser(null);
+            setCloudFavorites(null);
+            setAuthModalOpen(false);
+          }}
+        />
+      )}
 
       {/* Mid-Duel Slide-Over Regelbuch Drawer (never loses match state!) */}
       {rulesDrawer && (
@@ -693,7 +859,7 @@ const NavBtn: React.FC<{
   >
     {icon}
     <span className="hidden sm:inline">{label}</span>
-    <span className="sm:hidden">{shortLabel || label}</span>
+    <span className={active ? 'sm:hidden' : 'hidden'}>{shortLabel || label}</span>
     {badge && (
       <span className="px-1 sm:px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-black">
         {badge}

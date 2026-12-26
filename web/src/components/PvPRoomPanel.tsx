@@ -30,6 +30,7 @@ interface Props {
     name: string;
     deckId: string;
     format: 'mr5' | 'classic';
+    matchFormat: 'bo1' | 'bo3';
     turnTimerSec: number;
     allowCoach: boolean;
   }) => void;
@@ -39,6 +40,7 @@ interface Props {
   onUpdateName: (name: string) => void;
   onUpdateSettings: (patch: {
     format?: 'mr5' | 'classic';
+    match_format?: 'bo1' | 'bo3';
     turn_timer_sec?: number;
     allow_coach?: boolean;
   }) => void;
@@ -77,6 +79,7 @@ export const PvPRoomPanel: React.FC<Props> = ({
     loadSavedName(initialJoinCode ? (lang === 'de' ? 'Gast' : 'Guest') : 'Tobias'),
   );
   const [format, setFormat] = useState<'mr5' | 'classic'>('mr5');
+  const [matchFormat, setMatchFormat] = useState<'bo1' | 'bo3'>('bo3');
   const [turnTimerSec, setTurnTimerSec] = useState<number>(180);
   const [allowCoach, setAllowCoach] = useState<boolean>(false);
   const [joinCode, setJoinCode] = useState<string>(initialJoinCode.toUpperCase());
@@ -366,6 +369,31 @@ export const PvPRoomPanel: React.FC<Props> = ({
           </div>
 
           <div className="flex items-center gap-1.5 text-slate-300">
+            <Swords className="w-3.5 h-3.5 text-amber-400" />
+            <span className="font-semibold">{lang === 'de' ? 'Modus:' : 'Match:'}</span>
+            {isHost ? (
+              <div className="flex rounded-lg overflow-hidden border border-borderline">
+                {(['bo1', 'bo3'] as const).map((mf) => (
+                  <button
+                    key={mf}
+                    type="button"
+                    onClick={() => onUpdateSettings({ match_format: mf })}
+                    className={`px-2 py-1 text-[11px] font-bold ${
+                      (room.match_format || 'bo1') === mf ? 'bg-amber-500 text-obsidian' : 'bg-panel text-slate-400'
+                    }`}
+                  >
+                    {mf === 'bo3' ? 'Best of 3' : 'Bo1'}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <span className="px-2 py-0.5 rounded bg-panel border border-borderline font-bold text-gold">
+                {room.match_format === 'bo3' ? 'Best of 3' : 'Single (Bo1)'}
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 text-slate-300">
             <Clock className="w-3.5 h-3.5 text-cyanfx" />
             <span className="font-semibold">{lang === 'de' ? 'Zug-Timer:' : 'Turn Timer:'}</span>
             {isHost ? (
@@ -480,8 +508,23 @@ export const PvPRoomPanel: React.FC<Props> = ({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-            <div className="flex items-center gap-2">
-              <span className="text-slate-400 font-semibold">Format:</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-slate-400 font-semibold">{lang === 'de' ? 'Match:' : 'Match:'}</span>
+              {(['bo1', 'bo3'] as const).map((mf) => (
+                <button
+                  key={mf}
+                  type="button"
+                  onClick={() => setMatchFormat(mf)}
+                  className={`px-2.5 py-1 rounded-lg border font-bold ${
+                    matchFormat === mf
+                      ? 'bg-cyan-500/20 border-cyanfx text-cyan-200'
+                      : 'bg-obsidian border-borderline text-slate-400'
+                  }`}
+                >
+                  {mf === 'bo3' ? 'Best of 3' : lang === 'de' ? 'Einzelspiel (Bo1)' : 'Single (Bo1)'}
+                </button>
+              ))}
+              <span className="text-slate-600">|</span>
               {(['mr5', 'classic'] as const).map((f) => (
                 <button
                   key={f}
@@ -493,7 +536,7 @@ export const PvPRoomPanel: React.FC<Props> = ({
                       : 'bg-obsidian border-borderline text-slate-400'
                   }`}
                 >
-                  {f === 'mr5' ? 'Master Rule 5' : lang === 'de' ? 'Klassik' : 'Classic'}
+                  {f === 'mr5' ? 'MR5' : lang === 'de' ? 'Klassik' : 'Classic'}
                 </button>
               ))}
             </div>
@@ -516,6 +559,7 @@ export const PvPRoomPanel: React.FC<Props> = ({
                 name: name.trim() || 'Spieler 1',
                 deckId: myDeck?.id || selectedDeckId,
                 format,
+                matchFormat,
                 turnTimerSec,
                 allowCoach,
               })

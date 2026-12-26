@@ -823,6 +823,14 @@ export const DuelArena: React.FC<Props> = ({
               )}
             </span>
           )}
+          {isPvP && pvpRoom?.match_format === 'bo3' && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-gold/50 bg-amber-950/60 text-gold font-mono font-black text-[10px]">
+              Bo3 • {pvpRoom.series_wins?.[0] ?? 0}:{pvpRoom.series_wins?.[1] ?? 0}
+              <span className="text-amber-200/70 font-sans font-semibold">
+                ({lang === 'de' ? `S${pvpRoom.game_number || 1}` : `G${pvpRoom.game_number || 1}`})
+              </span>
+            </span>
+          )}
           {isPvP && turnTimerTotal > 0 && (
             <span
               className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono font-bold text-[11px] ${
@@ -2042,26 +2050,45 @@ export const DuelArena: React.FC<Props> = ({
             <div className="w-16 h-16 mx-auto rounded-2xl bg-gold/15 border border-gold/50 flex items-center justify-center text-gold">
               <Trophy className="w-9 h-9" />
             </div>
+            {isPvP && pvpRoom?.match_format === 'bo3' && (
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-obsidian border border-gold/50 text-xs font-mono font-black text-gold">
+                <span>BEST OF 3</span>
+                <span className="text-cyanfx">{pvpRoom.series_wins?.[0] ?? 0}</span>
+                <span className="text-slate-500">:</span>
+                <span className="text-rose-400">{pvpRoom.series_wins?.[1] ?? 0}</span>
+              </div>
+            )}
             <h2 className="text-2xl font-black text-white">
-              {state.winner === 0
-                ? lang === 'de' ? 'SIEG!' : 'VICTORY!'
-                : state.winner === 1
-                  ? lang === 'de' ? 'NIEDERLAGE' : 'DEFEAT'
-                  : lang === 'de' ? 'UNENTSCHIEDEN' : 'DRAW'}
+              {isPvP && pvpRoom?.match_format === 'bo3' && pvpRoom.series_winner != null
+                ? pvpRoom.series_winner === 0
+                  ? lang === 'de' ? 'MATCH-SIEG (Bo3)!' : 'MATCH VICTORY (Bo3)!'
+                  : lang === 'de' ? 'MATCH VERLOREN (Bo3)' : 'MATCH DEFEAT (Bo3)'
+                : state.winner === 0
+                  ? lang === 'de' ? 'SIEG!' : 'VICTORY!'
+                  : state.winner === 1
+                    ? lang === 'de' ? 'NIEDERLAGE' : 'DEFEAT'
+                    : lang === 'de' ? 'UNENTSCHIEDEN' : 'DRAW'}
             </h2>
             <p className="text-sm text-slate-300">
               {lang === 'de' ? state.win_reason_de : state.win_reason_en}
             </p>
             {isPvP && pvpRoom && (
-              <div className="text-xs text-cyan-200">
+              <div className="text-xs text-cyan-200 space-y-1">
+                {pvpRoom.status === 'between_games' && (
+                  <div className="text-amber-200/90">
+                    {lang === 'de'
+                      ? `Spiel ${pvpRoom.game_number + 1} von 3 — der Verlierer der Vorrunde darf anfangen!`
+                      : `Game ${pvpRoom.game_number + 1} of 3 — loser of the previous game goes first!`}
+                  </div>
+                )}
                 {pvpRoom.seats[1 - pvpRoom.my_seat]?.rematch_want
                   ? lang === 'de'
-                    ? `${opponentLabel} möchte eine Revanche!`
-                    : `${opponentLabel} wants a rematch!`
+                    ? `${opponentLabel} ist bereit!`
+                    : `${opponentLabel} is ready!`
                   : pvpRoom.seats[pvpRoom.my_seat]?.rematch_want
                     ? lang === 'de'
-                      ? `Warte auf ${opponentLabel} für die Revanche…`
-                      : `Waiting for ${opponentLabel} to accept rematch…`
+                      ? `Warte auf ${opponentLabel}…`
+                      : `Waiting for ${opponentLabel}…`
                     : null}
               </div>
             )}
@@ -2070,11 +2097,19 @@ export const DuelArena: React.FC<Props> = ({
                 onClick={onRematch}
                 className="px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-obsidian font-extrabold text-sm"
               >
-                {isPvP && pvpRoom?.seats[pvpRoom.my_seat]?.rematch_want
-                  ? lang === 'de'
-                    ? 'Revanche angefragt ✓'
-                    : 'Rematch Requested ✓'
-                  : t('rematch', lang)}
+                {isPvP && pvpRoom?.status === 'between_games'
+                  ? pvpRoom.seats[pvpRoom.my_seat]?.rematch_want
+                    ? lang === 'de'
+                      ? 'Bereit für nächstes Spiel ✓'
+                      : 'Ready for Next Game ✓'
+                    : lang === 'de'
+                      ? `Nächstes Spiel (${(pvpRoom.game_number || 1) + 1}/3)`
+                      : `Next Game (${(pvpRoom.game_number || 1) + 1}/3)`
+                  : isPvP && pvpRoom?.seats[pvpRoom.my_seat]?.rematch_want
+                    ? lang === 'de'
+                      ? 'Revanche angefragt ✓'
+                      : 'Rematch Requested ✓'
+                    : t('rematch', lang)}
               </button>
               <button
                 onClick={onBackLobby}

@@ -19,6 +19,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/TobiasSchotter/slop-duel/internal/accounts"
 	"github.com/TobiasSchotter/slop-duel/internal/ai"
 	"github.com/TobiasSchotter/slop-duel/internal/catalog"
 	"github.com/TobiasSchotter/slop-duel/internal/coach"
@@ -28,14 +29,24 @@ import (
 )
 
 type Server struct {
-	cat        *catalog.Catalog
-	decks      *decks.Store
-	coach      *coach.Coach
-	pvp        *pvp.Manager
-	passcode   string
-	webDir     string
-	scriptsDir string
-	upgrader   websocket.Upgrader
+	cat                 *catalog.Catalog
+	decks               *decks.Store
+	accounts            *accounts.Store
+	coach               *coach.Coach
+	pvp                 *pvp.Manager
+	passcode            string
+	webDir              string
+	scriptsDir          string
+	googleClientID      string
+	googleClientSecret  string
+	googleAllowedEmails map[string]struct{}
+	publicBaseURL       string
+	googleAuthURL       string
+	googleTokenURL      string
+	googleUserinfoURL   string
+	oauthHTTPClient     *http.Client
+	loginLimiter        *ipRateLimiter
+	upgrader            websocket.Upgrader
 }
 
 func main() {
@@ -43,6 +54,7 @@ func main() {
 	dbPath := envOr("CARDS_DB_PATH", "data/cards_i18n.db")
 	artDir := envOr("ART_CACHE_DIR", "data/art")
 	userDB := envOr("USER_DB_PATH", "data/user_decks.db")
+	usersDB := envOr("USERS_DB_PATH", "data/users.db")
 	webDir := envOr("WEB_DIST_DIR", "web/dist")
 	scriptsDir := envOr("SCRIPTS_DIR", "data/scripts")
 	passcode := os.Getenv("SITE_PASSCODE")
@@ -61,27 +73,41 @@ func main() {
 	}
 	defer deckStore.Close()
 
+	acctStore, err := accounts.Open(usersDB)
+	if err != nil {
+		log.Fatalf("accounts store open failed: %v", err)
+	}
+	defer acctStore.Close()
+
 	pvpMgr := pvp.NewManager(cat, deckStore, scriptsDir, passcode)
 	defer pvpMgr.Close()
 
 	srv := &Server{
-		cat:        cat,
-		decks:      deckStore,
-		coach:      coach.NewFromEnv(cat),
-		pvp:        pvpMgr,
-		passcode:   passcode,
-		webDir:     webDir,
-		scriptsDir: scriptsDir,
+		cat:                 cat,
+		decks:               deckStore,
+		accounts:            acctStore,
+		coach:               coach.NewFromEnv(cat),
+		pvp:                 pvpMgr,
+		passcode:            passcode,
+		webDir:              webDir,
+		scriptsDir:          scriptsDir,
+		googleClientID:      strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_ID")),
+		googleClientSecret:  strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_SECRET")),
+		googleAllowedEmails: parseAllowedEmails(os.Getenv("GOOGLE_ALLOWED_EMAILS")),
+		publicBaseURL:       strings.TrimSpace(os.Getenv("PUBLIC_BASE_URL")),
+		loginLimiter:        newIPRateLimiter(10, 5*time.Minute),
 		upgrader: websocket.Upgrader{
 			CheckOrigin: func(r *http.Request) bool { return true },
 		},
 	}
+	pvpMgr.OnMatchComplete = srv.recordPvPMatchComplete
 
 	addr := "0.0.0.0:" + port
 	if envOr("BIND_HOST", "") != "" {
 		addr = os.Getenv("BIND_HOST") + ":" + port
 	}
-	log.Printf("slop-duel listening on http://%s (passcode=%v, coach=%v)", addr, passcode != "", srv.coach.Enabled())
+	log.Printf("slop-duel listening on http://%s (passcode=%v, coach=%v, google_oauth=%v)",
+		addr, passcode != "", srv.coach.Enabled(), srv.googleEnabled())
 	httpSrv := &http.Server{
 		Addr:              addr,
 		Handler:           srv.routes(),
@@ -117,6 +143,19 @@ func (srv *Server) routes() http.Handler {
 	// AI Coach (main auth OR PvP guest in a room with allow_coach=true)
 	mux.HandleFunc("POST /api/coach/explain", srv.authCoach(srv.handleCoachExplain))
 	mux.HandleFunc("POST /api/coach/card-tldr", srv.authCoach(srv.handleCoachCardTLDR))
+
+	// Optional User Accounts & Google OAuth 2.0
+	mux.HandleFunc("GET /api/auth/me", srv.authOrGuest(srv.handleAuthMe))
+	mux.HandleFunc("POST /api/auth/register", srv.handleAuthRegister)
+	mux.HandleFunc("POST /api/auth/login", srv.handleAuthLogin)
+	mux.HandleFunc("POST /api/auth/logout", srv.handleAuthLogout)
+	mux.HandleFunc("GET /api/auth/google/start", srv.handleGoogleStart)
+	mux.HandleFunc("GET /api/auth/google/callback", srv.handleGoogleCallback)
+
+	// Match History, User Stats, Favorites & Leaderboard
+	mux.HandleFunc("GET /api/stats/me", srv.handleStatsMe)
+	mux.HandleFunc("PUT /api/stats/favorites", srv.handleStatsFavoritesPut)
+	mux.HandleFunc("GET /api/stats/leaderboard", srv.authOrGuest(srv.handleStatsLeaderboard))
 
 	// PvP Multiplayer routes
 	mux.HandleFunc("POST /api/pvp/rooms", srv.auth(srv.handlePvPCreateRoom))
@@ -157,11 +196,13 @@ func (s *Server) isAuthed(r *http.Request) bool {
 	if s.passcode == "" {
 		return true
 	}
-	c, err := r.Cookie("slop_duel_auth")
-	if err != nil {
-		return false
+	if s.hasPasscodeCookie(r) {
+		return true
 	}
-	return hmac.Equal([]byte(c.Value), []byte(s.cookieToken()))
+	if s.currentUser(r) != nil {
+		return true
+	}
+	return false
 }
 
 func (s *Server) guestRoomCode(r *http.Request) (string, bool) {
@@ -273,18 +314,7 @@ func (s *Server) authStatic(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func (s *Server) handleUnlockPage(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	errMsg := ""
-	if r.URL.Query().Get("err") == "1" {
-		errMsg = `<p style="color:#f87171;margin-bottom:12px;">Falscher Zugangscode / Invalid passcode</p>`
-	}
-	fmt.Fprintf(w, `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#080d1a"><link rel="manifest" href="/manifest.json"><link rel="icon" type="image/svg+xml" href="/icon.svg"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><title>YGO-DUEL — Unlock</title>
-<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0b1020;color:#e5e7eb;font-family:system-ui,sans-serif;}
-form{background:#131b31;border:1px solid #2a3759;padding:28px;border-radius:16px;width:min(360px,90vw);box-shadow:0 20px 50px rgba(0,0,0,.45);}
-h1{margin:0 0 8px;font-size:22px;color:#fbbf24;}p{margin:0 0 16px;color:#94a3b8;font-size:14px;}
-input{width:100%%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #334155;background:#0b1020;color:#fff;font-size:16px;margin-bottom:12px;}
-button{width:100%%;padding:12px;border-radius:10px;border:0;background:linear-gradient(135deg,#f59e0b,#d97706);color:#0b1020;font-weight:700;font-size:15px;cursor:pointer;}
-</style></head><body><form method="POST" action="/unlock"><h1>YGO-DUEL</h1><p>Privater Yu-Gi-Oh! Simulator — Zugangscode eingeben</p>%s<input name="passcode" type="password" placeholder="Passcode" autofocus required><button type="submit">Freischalten</button></form></body></html>`, errMsg)
+	s.renderUnlockHTML(w, r)
 }
 
 func (s *Server) handleUnlockPost(w http.ResponseWriter, r *http.Request) {
@@ -545,11 +575,72 @@ type wsClientMsg struct {
 }
 
 func (s *Server) handleDuelWS(w http.ResponseWriter, r *http.Request) {
+	user := s.currentUser(r)
+
 	conn, err := s.upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return
 	}
 	defer conn.Close()
+
+	var recordMu sync.Mutex
+	var curPDeck, curBDeck decks.Deck
+	var matchRecorded bool
+
+	recordBotMatchOnce := func(st duel.BoardState) {
+		if st.Winner == nil || user == nil || s.accounts == nil {
+			return
+		}
+		recordMu.Lock()
+		if matchRecorded {
+			recordMu.Unlock()
+			return
+		}
+		matchRecorded = true
+		pDeck := curPDeck
+		bDeck := curBDeck
+		recordMu.Unlock()
+
+		res := "draw"
+		switch *st.Winner {
+		case 0:
+			res = "win"
+		case 1:
+			res = "loss"
+		}
+		pName := pDeck.NameDE
+		if pName == "" {
+			pName = pDeck.NameEN
+		}
+		if pName == "" {
+			pName = pDeck.ID
+		}
+		bName := bDeck.NameDE
+		if bName == "" {
+			bName = bDeck.NameEN
+		}
+		if bName == "" {
+			bName = bDeck.ID
+		}
+		_, _ = s.accounts.RecordMatch(accounts.MatchRecord{
+			UserID:       user.ID,
+			Mode:         "bot",
+			MatchFormat:  "bo1",
+			OpponentName: "KI-Bot",
+			MyDeckID:     pDeck.ID,
+			MyDeckName:   pName,
+			OppDeckID:    bDeck.ID,
+			OppDeckName:  bName,
+			Difficulty:   st.Difficulty,
+			Result:       res,
+			Turns:        st.Turn,
+			MyLP:         st.Players[0].LP,
+			OppLP:        st.Players[1].LP,
+			WinReasonDE:  st.WinReasonDE,
+			WinReasonEN:  st.WinReasonEN,
+			PlayedAt:     time.Now().Unix(),
+		})
+	}
 
 	var writeMu sync.Mutex
 	sendJSON := func(v any) error {
@@ -559,6 +650,9 @@ func (s *Server) handleDuelWS(w http.ResponseWriter, r *http.Request) {
 		return conn.WriteJSON(v)
 	}
 	sendState := func(st duel.BoardState) {
+		if st.Winner != nil {
+			recordBotMatchOnce(st)
+		}
 		_ = sendJSON(map[string]any{"type": "state", "state": st})
 	}
 	sendErr := func(msg string) {
@@ -685,6 +779,11 @@ func (s *Server) handleDuelWS(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			sess = newSess
+			recordMu.Lock()
+			curPDeck = pDeck
+			curBDeck = bDeck
+			matchRecorded = false
+			recordMu.Unlock()
 			st := sess.PumpToNextStop()
 			sendState(st)
 			if sess.NeedsBotStep() {
@@ -727,6 +826,11 @@ func (s *Server) handleDuelWS(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			sess = newSess
+			recordMu.Lock()
+			curPDeck = pDeck
+			curBDeck = bDeck
+			matchRecorded = false
+			recordMu.Unlock()
 			st := sess.Restore(msg.Resume.Steps, msg.Resume.Checkpoints)
 			sendState(st)
 			if sess.NeedsBotStep() {
@@ -808,11 +912,86 @@ func (s *Server) handleDuelWS(w http.ResponseWriter, r *http.Request) {
 
 // ---------------- PvP Multiplayer REST + WebSocket Handlers ----------------
 
+func (s *Server) recordPvPMatchComplete(ev pvp.MatchCompleteEvent) {
+	if s.accounts == nil {
+		return
+	}
+	var eloDeltas [2]int
+	u0, u1 := ev.Seats[0].UserID, ev.Seats[1].UserID
+	if u0 > 0 && u1 > 0 && u0 != u1 {
+		switch ev.WinnerSeat {
+		case 0:
+			dw, dl, err := s.accounts.ApplyPvPElo(u0, u1, false)
+			if err == nil {
+				eloDeltas[0], eloDeltas[1] = dw, dl
+			}
+		case 1:
+			dw, dl, err := s.accounts.ApplyPvPElo(u1, u0, false)
+			if err == nil {
+				eloDeltas[1], eloDeltas[0] = dw, dl
+			}
+		default:
+			d0, d1, err := s.accounts.ApplyPvPElo(u0, u1, true)
+			if err == nil {
+				eloDeltas[0], eloDeltas[1] = d0, d1
+			}
+		}
+	}
+
+	now := time.Now().Unix()
+	for i := 0; i < 2; i++ {
+		me := ev.Seats[i]
+		opp := ev.Seats[1-i]
+		if me.UserID <= 0 {
+			continue
+		}
+		res := "draw"
+		if ev.WinnerSeat == i {
+			res = "win"
+		} else if ev.WinnerSeat == 1-i {
+			res = "loss"
+		}
+		seriesScore := ""
+		if ev.MatchFormat == "bo3" {
+			seriesScore = fmt.Sprintf("%d-%d", ev.SeriesWins[i], ev.SeriesWins[1-i])
+		}
+		_, err := s.accounts.RecordMatch(accounts.MatchRecord{
+			UserID:         me.UserID,
+			Mode:           "pvp",
+			MatchFormat:    ev.MatchFormat,
+			SeriesScore:    seriesScore,
+			OpponentName:   opp.Name,
+			OpponentUserID: opp.UserID,
+			MyDeckID:       me.DeckID,
+			MyDeckName:     me.DeckName,
+			OppDeckID:      opp.DeckID,
+			OppDeckName:    opp.DeckName,
+			Result:         res,
+			Turns:          ev.Turns,
+			MyLP:           me.LP,
+			OppLP:          opp.LP,
+			WinReasonDE:    me.WinReasonDE,
+			WinReasonEN:    me.WinReasonEN,
+			EloDelta:       eloDeltas[i],
+			PlayedAt:       now,
+		})
+		if err != nil {
+			log.Printf("pvp record match failed for user %d: %v", me.UserID, err)
+		}
+	}
+}
+
 func (s *Server) handlePvPCreateRoom(w http.ResponseWriter, r *http.Request) {
 	var req pvp.CreateRoomRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
+	}
+	if user := s.currentUser(r); user != nil {
+		req.UserID = user.ID
+		if strings.TrimSpace(req.Name) == "" {
+			req.Name = user.DisplayName
+		}
 	}
 	resp, err := s.pvp.CreateRoom(req)
 	if err != nil {
@@ -897,6 +1076,13 @@ func (s *Server) handlePvPJoinRoom(w http.ResponseWriter, r *http.Request) {
 	} else if req.SeatToken != "" {
 		if _, ok := s.pvp.ValidateSeatToken(code, req.SeatToken); ok {
 			requireInvite = false
+		}
+	}
+
+	if user := s.currentUser(r); user != nil {
+		req.UserID = user.ID
+		if strings.TrimSpace(req.Name) == "" {
+			req.Name = user.DisplayName
 		}
 	}
 

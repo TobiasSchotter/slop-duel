@@ -33,6 +33,7 @@ interface Props {
     name: string;
     deckId: string;
     format: 'mr5' | 'classic';
+    matchFormat: 'bo1' | 'bo3';
     turnTimerSec: number;
     allowCoach: boolean;
   }) => void;
@@ -43,9 +44,12 @@ interface Props {
   onPvPSetName: (name: string) => void;
   onPvPSetSettings: (patch: {
     format?: 'mr5' | 'classic';
+    match_format?: 'bo1' | 'bo3';
     turn_timer_sec?: number;
     allow_coach?: boolean;
   }) => void;
+  cloudFavorites?: string[] | null;
+  onFavoritesChange?: (favs: string[]) => void;
 }
 
 const CAT_ORDER: Deck['category'][] = ['starter', 'iconic', 'meta', 'custom'];
@@ -83,6 +87,8 @@ export const Lobby: React.FC<Props> = ({
   onPvPSetDeck,
   onPvPSetName,
   onPvPSetSettings,
+  cloudFavorites = null,
+  onFavoritesChange,
 }) => {
   const [lobbyMode, setLobbyMode] = useState<'bot' | 'pvp'>(
     pvpModeInitial || Boolean(pvpRoom) ? 'pvp' : 'bot',
@@ -97,6 +103,12 @@ export const Lobby: React.FC<Props> = ({
   const [favIds, setFavIds] = useState<string[]>(() => loadFavDecks());
   const [previewDeck, setPreviewDeck] = useState<Deck | null>(null);
   const foilOn = isFoilEnabled();
+
+  useEffect(() => {
+    if (cloudFavorites && cloudFavorites.length > 0) {
+      setFavIds(cloudFavorites);
+    }
+  }, [cloudFavorites]);
 
   useEffect(() => {
     if (pvpRoom || pvpInitialCode) {
@@ -124,6 +136,7 @@ export const Lobby: React.FC<Props> = ({
       } catch {
         // ignore quota errors
       }
+      onFavoritesChange?.(next);
       return next;
     });
   };

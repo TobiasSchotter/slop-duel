@@ -5,13 +5,16 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gorilla/websocket"
 
+	"github.com/TobiasSchotter/slop-duel/internal/accounts"
 	"github.com/TobiasSchotter/slop-duel/internal/catalog"
 	"github.com/TobiasSchotter/slop-duel/internal/coach"
 	"github.com/TobiasSchotter/slop-duel/internal/decks"
@@ -32,6 +35,12 @@ func setupTestServer(t *testing.T, passcode string) (*Server, *httptest.Server) 
 	}
 	t.Cleanup(func() { store.Close() })
 
+	acctStore, err := accounts.Open(filepath.Join(t.TempDir(), "users.db"))
+	if err != nil {
+		t.Fatalf("open accounts store: %v", err)
+	}
+	t.Cleanup(func() { acctStore.Close() })
+
 	mgr := pvp.NewManager(cat, store, "../../data/scripts", passcode)
 	t.Cleanup(func() { mgr.Close() })
 
@@ -39,17 +48,20 @@ func setupTestServer(t *testing.T, passcode string) (*Server, *httptest.Server) 
 	_ = os.WriteFile(filepath.Join(webDir, "index.html"), []byte("<!doctype html><html><body>slop-duel</body></html>"), 0644)
 
 	srv := &Server{
-		cat:        cat,
-		decks:      store,
-		coach:      coach.NewFromEnv(cat),
-		pvp:        mgr,
-		passcode:   passcode,
-		webDir:     webDir,
-		scriptsDir: "../../data/scripts",
+		cat:          cat,
+		decks:        store,
+		accounts:     acctStore,
+		coach:        coach.NewFromEnv(cat),
+		pvp:          mgr,
+		passcode:     passcode,
+		webDir:       webDir,
+		scriptsDir:   "../../data/scripts",
+		loginLimiter: newIPRateLimiter(10, 5*time.Minute),
 		upgrader: websocket.Upgrader{
 			CheckOrigin: func(r *http.Request) bool { return true },
 		},
 	}
+	mgr.OnMatchComplete = srv.recordPvPMatchComplete
 	ts := httptest.NewServer(srv.routes())
 	t.Cleanup(ts.Close)
 	return srv, ts
@@ -171,5 +183,335 @@ func TestPvPGuestSecurityAndEndpoints(t *testing.T) {
 	}
 	if msg["type"] != "room" {
 		t.Fatalf("expected initial WS type=room, got %+v", msg)
+	}
+}
+
+func findCookie(cookies []*http.Cookie, name string) *http.Cookie {
+	for _, c := range cookies {
+		if c.Name == name {
+			return c
+		}
+	}
+	return nil
+}
+
+func TestAccountsStatsAndMatchRecordingHTTP(t *testing.T) {
+	srv, ts := setupTestServer(t, "secret-gate")
+	ownerCookie := &http.Cookie{Name: "slop_duel_auth", Value: srv.cookieToken()}
+
+	// 1. Unauthenticated register must be blocked (anti-spam gate)
+	resp, err := http.Post(ts.URL+"/api/auth/register", "application/json", strings.NewReader(`{"username":"spammer","password":"password123"}`))
+	if err != nil {
+		t.Fatalf("unauth register: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for unauth register, got %d", resp.StatusCode)
+	}
+
+	// 2. Register with passcode cookie succeeds & sets ygo_session
+	req, _ := http.NewRequest("POST", ts.URL+"/api/auth/register", strings.NewReader(`{"username":"yugi","display_name":"Yugi Muto","password":"password123"}`))
+	req.AddCookie(ownerCookie)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("register with passcode failed: status=%d err=%v", resp.StatusCode, err)
+	}
+	sessionCookie := findCookie(resp.Cookies(), sessionCookieName)
+	resp.Body.Close()
+	if sessionCookie == nil || sessionCookie.Value == "" {
+		t.Fatalf("expected ygo_session cookie after register")
+	}
+
+	// 3. Seamless Auth Upgrade: ygo_session ALONE grants access without slop_duel_auth!
+	req, _ = http.NewRequest("GET", ts.URL+"/api/auth/me", nil)
+	req.AddCookie(sessionCookie)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/auth/me with session failed: status=%d err=%v", resp.StatusCode, err)
+	}
+	var me struct {
+		User             *accounts.User `json:"user"`
+		GoogleEnabled    bool           `json:"google_enabled"`
+		PasscodeRequired bool           `json:"passcode_required"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&me)
+	resp.Body.Close()
+	if me.User == nil || me.User.Username != "yugi" || me.GoogleEnabled || !me.PasscodeRequired {
+		t.Fatalf("unexpected /api/auth/me response: %+v", me)
+	}
+
+	// 4. Unauthenticated /api/stats/me returns 401; authenticated returns 200
+	resp, _ = http.Get(ts.URL + "/api/stats/me")
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for unauth /api/stats/me, got %d", resp.StatusCode)
+	}
+
+	// Save favorites via PUT /api/stats/favorites
+	req, _ = http.NewRequest("PUT", ts.URL+"/api/stats/favorites", strings.NewReader(`{"favorites":["starter-classic","starter-synchro"]}`))
+	req.AddCookie(sessionCookie)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT /api/stats/favorites failed: status=%d err=%v", resp.StatusCode, err)
+	}
+	resp.Body.Close()
+
+	// 5. Play a Solo Bot WS duel & surrender -> automatically recorded in history & stats!
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/api/duel/ws"
+	hdr := http.Header{}
+	hdr.Add("Cookie", sessionCookie.String())
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, hdr)
+	if err != nil {
+		t.Fatalf("solo duel WS dial: %v", err)
+	}
+	_ = conn.WriteJSON(map[string]any{
+		"type":           "start",
+		"player_deck_id": "starter-classic",
+		"bot_deck_id":    "starter-synchro",
+		"format":         "mr5",
+		"difficulty":     "normal",
+	})
+	var startMsg map[string]any
+	if err := conn.ReadJSON(&startMsg); err != nil {
+		t.Fatalf("read start state: %v", err)
+	}
+	_ = conn.WriteJSON(map[string]any{"type": "surrender"})
+	// Read until winner != nil state arrives
+	for i := 0; i < 5; i++ {
+		var m map[string]any
+		if err := conn.ReadJSON(&m); err != nil {
+			break
+		}
+		if st, ok := m["state"].(map[string]any); ok && st["winner"] != nil {
+			break
+		}
+	}
+	conn.Close()
+
+	// Verify /api/stats/me now has 1 recorded bot loss + saved favorites!
+	req, _ = http.NewRequest("GET", ts.URL+"/api/stats/me", nil)
+	req.AddCookie(sessionCookie)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/stats/me: status=%d err=%v", resp.StatusCode, err)
+	}
+	var statsResp struct {
+		Stats     accounts.UserStats     `json:"stats"`
+		History   []accounts.MatchRecord `json:"history"`
+		Favorites []string               `json:"favorites"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&statsResp)
+	resp.Body.Close()
+	if statsResp.Stats.TotalGames != 1 || statsResp.Stats.BotGames != 1 || statsResp.Stats.Losses != 1 {
+		t.Fatalf("expected 1 recorded bot loss, got %+v", statsResp.Stats)
+	}
+	if len(statsResp.History) != 1 || statsResp.History[0].MyDeckID != "starter-classic" || statsResp.History[0].Result != "loss" {
+		t.Fatalf("unexpected match history: %+v", statsResp.History)
+	}
+	if len(statsResp.Favorites) != 2 || statsResp.Favorites[0] != "starter-classic" {
+		t.Fatalf("unexpected favorites: %+v", statsResp.Favorites)
+	}
+
+	// Verify /api/stats/leaderboard returns the player & deck
+	req, _ = http.NewRequest("GET", ts.URL+"/api/stats/leaderboard", nil)
+	req.AddCookie(sessionCookie)
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/stats/leaderboard: status=%d err=%v", resp.StatusCode, err)
+	}
+	var lb accounts.LeaderboardResponse
+	_ = json.NewDecoder(resp.Body).Decode(&lb)
+	resp.Body.Close()
+	if len(lb.Players) != 1 || lb.Players[0].Username != "yugi" || len(lb.TopDecks) != 1 {
+		t.Fatalf("unexpected leaderboard: %+v", lb)
+	}
+
+	// 6. Logout invalidates session, and direct login works without passcode cookie!
+	req, _ = http.NewRequest("POST", ts.URL+"/api/auth/logout", nil)
+	req.AddCookie(sessionCookie)
+	resp, _ = http.DefaultClient.Do(req)
+	resp.Body.Close()
+
+	req, _ = http.NewRequest("GET", ts.URL+"/api/stats/me", nil)
+	req.AddCookie(sessionCookie)
+	resp, _ = http.DefaultClient.Do(req)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 after logout, got %d", resp.StatusCode)
+	}
+
+	// Login directly without passcode cookie
+	resp, err = http.Post(ts.URL+"/api/auth/login", "application/json", strings.NewReader(`{"username":"yugi","password":"password123"}`))
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("direct login failed: status=%d err=%v", resp.StatusCode, err)
+	}
+	if findCookie(resp.Cookies(), sessionCookieName) == nil {
+		t.Fatalf("expected session cookie on direct login")
+	}
+	resp.Body.Close()
+
+	// 7. Rate limiter blocks after 10 failed login attempts from same IP
+	for i := 0; i < 10; i++ {
+		req, _ := http.NewRequest("POST", ts.URL+"/api/auth/login", strings.NewReader(`{"username":"yugi","password":"wrong"}`))
+		req.Header.Set("X-Forwarded-For", "203.0.113.42")
+		r, _ := http.DefaultClient.Do(req)
+		r.Body.Close()
+		if r.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("attempt %d: expected 401, got %d", i+1, r.StatusCode)
+		}
+	}
+	req, _ = http.NewRequest("POST", ts.URL+"/api/auth/login", strings.NewReader(`{"username":"yugi","password":"password123"}`))
+	req.Header.Set("X-Forwarded-For", "203.0.113.42")
+	rLimited, _ := http.DefaultClient.Do(req)
+	rLimited.Body.Close()
+	if rLimited.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 after 10 failed logins, got %d", rLimited.StatusCode)
+	}
+}
+
+func TestGoogleOAuthMockFlow(t *testing.T) {
+	// Mock Google OAuth token + userinfo endpoints
+	currentEmail := "stranger@example.com"
+	currentSub := "google-sub-stranger"
+	currentName := "Stranger"
+
+	mockGoogle := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/token":
+			_ = r.ParseForm()
+			if r.FormValue("code") != "valid-auth-code" {
+				http.Error(w, "bad code", http.StatusBadRequest)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]string{"access_token": "mock-access-token"})
+		case "/userinfo":
+			if r.Header.Get("Authorization") != "Bearer mock-access-token" {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{
+				"sub":     currentSub,
+				"email":   currentEmail,
+				"name":    currentName,
+				"picture": "https://example.com/avatar.png",
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer mockGoogle.Close()
+
+	srv, ts := setupTestServer(t, "passcode-required")
+	srv.googleClientID = "test-client-id"
+	srv.googleClientSecret = "test-client-secret"
+	srv.googleTokenURL = mockGoogle.URL + "/token"
+	srv.googleUserinfoURL = mockGoogle.URL + "/userinfo"
+	srv.googleAllowedEmails = parseAllowedEmails("vip@example.com")
+
+	noRedirect := &http.Client{
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+
+	// Verify /unlock renders Google button when Google OAuth is enabled
+	unlockResp, err := http.Get(ts.URL + "/unlock")
+	if err != nil {
+		t.Fatalf("GET /unlock: %v", err)
+	}
+	var unlockBuf bytes.Buffer
+	_, _ = unlockBuf.ReadFrom(unlockResp.Body)
+	unlockResp.Body.Close()
+	if !strings.Contains(unlockBuf.String(), "/api/auth/google/start") {
+		t.Fatalf("expected /unlock HTML to include Google sign-in button")
+	}
+
+	startOAuth := func() (string, *http.Cookie) {
+		resp, err := noRedirect.Get(ts.URL + "/api/auth/google/start")
+		if err != nil {
+			t.Fatalf("google start: %v", err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusFound {
+			t.Fatalf("expected 302 from google start, got %d", resp.StatusCode)
+		}
+		loc, _ := url.Parse(resp.Header.Get("Location"))
+		state := loc.Query().Get("state")
+		stateCookie := findCookie(resp.Cookies(), oauthStateCookieName)
+		if state == "" || stateCookie == nil || stateCookie.Value != state {
+			t.Fatalf("missing or mismatched oauth state cookie")
+		}
+		return state, stateCookie
+	}
+
+	// 1. Denied gate: stranger without passcode/guest/allowlist -> /unlock?err=google_denied
+	state, stateCookie := startOAuth()
+	req, _ := http.NewRequest("GET", ts.URL+"/api/auth/google/callback?code=valid-auth-code&state="+state, nil)
+	req.AddCookie(stateCookie)
+	cbResp, err := noRedirect.Do(req)
+	if err != nil {
+		t.Fatalf("callback denied: %v", err)
+	}
+	cbResp.Body.Close()
+	if cbResp.Header.Get("Location") != "/unlock?err=google_denied" {
+		t.Fatalf("expected redirect to /unlock?err=google_denied, got %q", cbResp.Header.Get("Location"))
+	}
+	if findCookie(cbResp.Cookies(), sessionCookieName) != nil {
+		t.Fatalf("denied google login must not set session cookie")
+	}
+
+	// 2. CSRF state mismatch -> /unlock?err=google_failed
+	_, stateCookie2 := startOAuth()
+	req, _ = http.NewRequest("GET", ts.URL+"/api/auth/google/callback?code=valid-auth-code&state=wrong-state", nil)
+	req.AddCookie(stateCookie2)
+	cbBad, _ := noRedirect.Do(req)
+	cbBad.Body.Close()
+	if cbBad.Header.Get("Location") != "/unlock?err=google_failed" {
+		t.Fatalf("expected /unlock?err=google_failed on state mismatch, got %q", cbBad.Header.Get("Location"))
+	}
+
+	// 3. Allowed via GOOGLE_ALLOWED_EMAILS -> creates user, sets ygo_session, redirects to /
+	currentEmail = "VIP@example.com"
+	currentSub = "google-sub-vip"
+	currentName = "VIP Duelist"
+	state3, stateCookie3 := startOAuth()
+	req, _ = http.NewRequest("GET", ts.URL+"/api/auth/google/callback?code=valid-auth-code&state="+state3, nil)
+	req.AddCookie(stateCookie3)
+	cbOK, err := noRedirect.Do(req)
+	if err != nil {
+		t.Fatalf("callback allowed: %v", err)
+	}
+	cbOK.Body.Close()
+	if cbOK.StatusCode != http.StatusSeeOther || cbOK.Header.Get("Location") != "/" {
+		t.Fatalf("expected 303 to /, got %d %q", cbOK.StatusCode, cbOK.Header.Get("Location"))
+	}
+	sessCookie := findCookie(cbOK.Cookies(), sessionCookieName)
+	if sessCookie == nil || sessCookie.Value == "" {
+		t.Fatalf("expected ygo_session cookie after google login")
+	}
+
+	// Verify /api/auth/me returns Google user
+	req, _ = http.NewRequest("GET", ts.URL+"/api/auth/me", nil)
+	req.AddCookie(sessCookie)
+	meResp, _ := http.DefaultClient.Do(req)
+	var me struct {
+		User          *accounts.User `json:"user"`
+		GoogleEnabled bool           `json:"google_enabled"`
+	}
+	_ = json.NewDecoder(meResp.Body).Decode(&me)
+	meResp.Body.Close()
+	if me.User == nil || !me.User.HasGoogle || me.User.Email != "VIP@example.com" || !me.GoogleEnabled {
+		t.Fatalf("unexpected /api/auth/me for google user: %+v", me)
+	}
+
+	// 4. Existing user can re-login even after allowlist is cleared
+	srv.googleAllowedEmails = nil
+	state4, stateCookie4 := startOAuth()
+	req, _ = http.NewRequest("GET", ts.URL+"/api/auth/google/callback?code=valid-auth-code&state="+state4, nil)
+	req.AddCookie(stateCookie4)
+	cbExisting, _ := noRedirect.Do(req)
+	cbExisting.Body.Close()
+	if cbExisting.Header.Get("Location") != "/" || findCookie(cbExisting.Cookies(), sessionCookieName) == nil {
+		t.Fatalf("expected existing Google user to re-login without allowlist, got loc=%q", cbExisting.Header.Get("Location"))
 	}
 }

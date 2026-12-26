@@ -11,6 +11,11 @@ services:
       - LLM_BASE_URL=${LLM_BASE_URL:-https://inference.hetzner.com/v1}
       - LLM_API_KEY=${LLM_API_KEY:-}
       - LLM_MODEL=${LLM_MODEL:-zai-org/GLM-5.3-Flash}
+      - USERS_DB_PATH=${USERS_DB_PATH:-data/users.db}
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
+      - GOOGLE_ALLOWED_EMAILS=${GOOGLE_ALLOWED_EMAILS:-}
+      - PUBLIC_BASE_URL=${PUBLIC_BASE_URL:-https://duel.slopgranate.de}
     volumes:
       - ./data:/app/data
     mem_limit: 512m

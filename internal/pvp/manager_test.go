@@ -383,3 +383,164 @@ func TestPvPTurnTimerTimeout(t *testing.T) {
 		t.Fatalf("expected exactly one winner on timeout, got %v / %v", st0.Winner, st1.Winner)
 	}
 }
+
+func TestPvPBestOf3Series(t *testing.T) {
+	mgr := setupTestManager(t, "")
+
+	var completeMu sync.Mutex
+	var completed []MatchCompleteEvent
+	mgr.OnMatchComplete = func(ev MatchCompleteEvent) {
+		completeMu.Lock()
+		completed = append(completed, ev)
+		completeMu.Unlock()
+	}
+
+	created, err := mgr.CreateRoom(CreateRoomRequest{
+		Name:        "HostBo3",
+		DeckID:      "starter-classic",
+		Format:      "mr5",
+		MatchFormat: "bo1", // start as bo1, then toggle to bo3 via set_settings
+		UserID:      101,
+	})
+	if err != nil {
+		t.Fatalf("CreateRoom: %v", err)
+	}
+	code := created.Room.Code
+	if created.Room.MatchFormat != "bo1" || created.Room.GameNumber != 1 {
+		t.Fatalf("unexpected initial room view: %+v", created.Room)
+	}
+
+	joined, err := mgr.JoinRoom(code, JoinRoomRequest{
+		Name:   "GuestBo3",
+		DeckID: "starter-synchro",
+		UserID: 202,
+	}, false)
+	if err != nil {
+		t.Fatalf("JoinRoom: %v", err)
+	}
+
+	c0, c1 := &fakeClient{}, &fakeClient{}
+	_, _, _ = mgr.Attach(code, created.SeatToken, c0.send)
+	_, _, _ = mgr.Attach(code, joined.SeatToken, c1.send)
+
+	// Switch to Bo3 in lobby via set_settings
+	if err := mgr.HandleMessage(code, 0, ClientMessage{Type: "set_settings", MatchFormat: "bo3"}); err != nil {
+		t.Fatalf("set_settings bo3: %v", err)
+	}
+
+	// Both ready -> Game 1 starts
+	if err := mgr.HandleMessage(code, 0, ClientMessage{Type: "set_ready", Ready: true}); err != nil {
+		t.Fatalf("ready 0: %v", err)
+	}
+	if err := mgr.HandleMessage(code, 1, ClientMessage{Type: "set_ready", Ready: true}); err != nil {
+		t.Fatalf("ready 1: %v", err)
+	}
+
+	wantTrue := true
+
+	// --- Game 1: Seat 1 surrenders -> Seat 0 leads 1-0, status = between_games ---
+	if err := mgr.HandleMessage(code, 1, ClientMessage{Type: "surrender"}); err != nil {
+		t.Fatalf("game 1 surrender: %v", err)
+	}
+	rv0 := decodeRoom(t, func() map[string]any { m, _ := c0.lastOfType("room"); return m }())
+	rv1 := decodeRoom(t, func() map[string]any { m, _ := c1.lastOfType("room"); return m }())
+	if rv0.Status != "between_games" || rv0.MatchFormat != "bo3" || rv0.GameNumber != 1 {
+		t.Fatalf("after G1 expected between_games bo3 G1, got %+v", rv0)
+	}
+	if rv0.SeriesWins != [2]int{1, 0} || rv1.SeriesWins != [2]int{0, 1} {
+		t.Fatalf("viewer-relative series_wins wrong after G1: seat0=%v seat1=%v", rv0.SeriesWins, rv1.SeriesWins)
+	}
+	if rv0.SeriesWinner != nil || rv1.SeriesWinner != nil {
+		t.Fatalf("series_winner must be nil after G1")
+	}
+	completeMu.Lock()
+	if len(completed) != 0 {
+		t.Fatalf("OnMatchComplete fired prematurely after G1")
+	}
+	completeMu.Unlock()
+
+	// Side-deck / deck swap allowed between games!
+	if err := mgr.HandleMessage(code, 1, ClientMessage{Type: "set_deck", DeckID: "starter-xyz"}); err != nil {
+		t.Fatalf("set_deck between games should succeed: %v", err)
+	}
+
+	// Both ready for Game 2 -> Loser of Game 1 (Seat 1) MUST go first!
+	if err := mgr.HandleMessage(code, 0, ClientMessage{Type: "rematch", Want: &wantTrue}); err != nil {
+		t.Fatalf("G2 rematch 0: %v", err)
+	}
+	if err := mgr.HandleMessage(code, 1, ClientMessage{Type: "rematch", Want: &wantTrue}); err != nil {
+		t.Fatalf("G2 rematch 1: %v", err)
+	}
+	rv0 = decodeRoom(t, func() map[string]any { m, _ := c0.lastOfType("room"); return m }())
+	if rv0.Status != "playing" || rv0.GameNumber != 2 {
+		t.Fatalf("expected playing G2, got %+v", rv0)
+	}
+	st0G2 := decodeState(t, func() map[string]any { m, _ := c0.lastOfType("state"); return m }())
+	st1G2 := decodeState(t, func() map[string]any { m, _ := c1.lastOfType("state"); return m }())
+	if st1G2.Prompt == nil || st0G2.Prompt != nil {
+		t.Fatalf("official TCG rule violated: Game 1 loser (Seat 1) must go first in Game 2! st0.Prompt=%v st1.Prompt=%v", st0G2.Prompt != nil, st1G2.Prompt != nil)
+	}
+
+	// --- Game 2: Seat 0 surrenders -> tied 1-1, status = between_games ---
+	if err := mgr.HandleMessage(code, 0, ClientMessage{Type: "surrender"}); err != nil {
+		t.Fatalf("game 2 surrender: %v", err)
+	}
+	rv0 = decodeRoom(t, func() map[string]any { m, _ := c0.lastOfType("room"); return m }())
+	rv1 = decodeRoom(t, func() map[string]any { m, _ := c1.lastOfType("room"); return m }())
+	if rv0.Status != "between_games" || rv0.SeriesWins != [2]int{1, 1} || rv1.SeriesWins != [2]int{1, 1} {
+		t.Fatalf("after G2 expected between_games 1-1, got rv0=%+v rv1=%+v", rv0, rv1)
+	}
+	completeMu.Lock()
+	if len(completed) != 0 {
+		t.Fatalf("OnMatchComplete fired prematurely after G2")
+	}
+	completeMu.Unlock()
+
+	// Both ready for Game 3 -> Loser of Game 2 (Seat 0) MUST go first!
+	_ = mgr.HandleMessage(code, 0, ClientMessage{Type: "rematch", Want: &wantTrue})
+	_ = mgr.HandleMessage(code, 1, ClientMessage{Type: "rematch", Want: &wantTrue})
+	rv0 = decodeRoom(t, func() map[string]any { m, _ := c0.lastOfType("room"); return m }())
+	if rv0.Status != "playing" || rv0.GameNumber != 3 {
+		t.Fatalf("expected playing G3, got %+v", rv0)
+	}
+	st0G3 := decodeState(t, func() map[string]any { m, _ := c0.lastOfType("state"); return m }())
+	st1G3 := decodeState(t, func() map[string]any { m, _ := c1.lastOfType("state"); return m }())
+	if st0G3.Prompt == nil || st1G3.Prompt != nil {
+		t.Fatalf("official TCG rule violated: Game 2 loser (Seat 0) must go first in Game 3!")
+	}
+
+	// --- Game 3: Seat 1 surrenders -> Seat 0 wins 2-1, status = finished, OnMatchComplete fires ONCE! ---
+	if err := mgr.HandleMessage(code, 1, ClientMessage{Type: "surrender"}); err != nil {
+		t.Fatalf("game 3 surrender: %v", err)
+	}
+	rv0 = decodeRoom(t, func() map[string]any { m, _ := c0.lastOfType("room"); return m }())
+	rv1 = decodeRoom(t, func() map[string]any { m, _ := c1.lastOfType("room"); return m }())
+	if rv0.Status != "finished" || rv0.SeriesWins != [2]int{2, 1} || rv1.SeriesWins != [2]int{1, 2} {
+		t.Fatalf("after G3 expected finished 2-1/1-2, got rv0=%+v rv1=%+v", rv0, rv1)
+	}
+	if rv0.SeriesWinner == nil || *rv0.SeriesWinner != 0 || rv1.SeriesWinner == nil || *rv1.SeriesWinner != 1 {
+		t.Fatalf("viewer-relative series_winner wrong: seat0=%v seat1=%v", rv0.SeriesWinner, rv1.SeriesWinner)
+	}
+
+	completeMu.Lock()
+	if len(completed) != 1 {
+		t.Fatalf("expected OnMatchComplete to fire exactly ONCE, got %d", len(completed))
+	}
+	ev := completed[0]
+	completeMu.Unlock()
+
+	if ev.MatchFormat != "bo3" || ev.SeriesWins != [2]int{2, 1} || ev.WinnerSeat != 0 {
+		t.Fatalf("unexpected MatchCompleteEvent: %+v", ev)
+	}
+	if ev.Seats[0].UserID != 101 || ev.Seats[1].UserID != 202 || ev.Seats[1].DeckID != "starter-xyz" {
+		t.Fatalf("unexpected MatchCompleteEvent seats: %+v", ev.Seats)
+	}
+
+	// Rematch after finished starts a brand new series (GameNumber=1, SeriesWins=0-0)
+	_ = mgr.HandleMessage(code, 0, ClientMessage{Type: "rematch", Want: &wantTrue})
+	_ = mgr.HandleMessage(code, 1, ClientMessage{Type: "rematch", Want: &wantTrue})
+	rvNew := decodeRoom(t, func() map[string]any { m, _ := c0.lastOfType("room"); return m }())
+	if rvNew.Status != "playing" || rvNew.GameNumber != 1 || rvNew.SeriesWins != [2]int{0, 0} || rvNew.SeriesWinner != nil {
+		t.Fatalf("expected fresh series after finished rematch, got %+v", rvNew)
+	}
+}
