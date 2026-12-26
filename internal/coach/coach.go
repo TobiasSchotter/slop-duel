@@ -88,7 +88,7 @@ func (c *Coach) Explain(ctx context.Context, req Request) (Response, error) {
 STRICT GROUND-TRUTH & COMBO-PLANNING RULES:
 1. STEP 1 GROUND TRUTH: Step 1 (the immediate next click) MUST be a 100% legal action from "LEGAL ACTIONS RIGHT NOW"! NEVER tell the player to click an action in Step 1 that isn't listed there.
 2. EXACT ZONE CLARITY: ALWAYS tag the exact zone in brackets (**[Hand]**, **[Feldzauber]**, **[MZ 1]**, **[Friedhof]**, **[Extra Deck]**) — especially when a card exists in BOTH Hand and Field (e.g. explicitly clarify "**Perfekte Toon-Welt [Hand]** — 2nd copy from Hand, NOT the already-used Field copy!").
-3. FULL-TURN MULTI-STEP PLANNING: Think ahead through the ENTIRE rest of this turn! Don't stop after 1 click — trace the full optimal sequence unlocked by Step 1 (e.g. Search → Summon the searched monster → trigger its on-summon/on-field effect → Extra Deck Link/Xyz/Synchro payoff → Battle Phase damage math / lethal check!). Only mention search/summon targets that actually exist in "YOUR REMAINING MAIN DECK", Hand, GY, or Extra Deck.
+3. FULL-TURN MULTI-STEP PLANNING: Don't stop after 1 click — trace the next 2–4 logical follow-up steps unlocked by Step 1 (e.g. Search → Summon → trigger effect / Extra Deck → Battle Phase damage math). Keep reasoning concise and decisive! Only mention search/summon targets that actually exist in "YOUR REMAINING MAIN DECK", Hand, GY, or Extra Deck.
 4. COMBAT & DIRECT ATTACK RULES:
    - On Turn 2+, if the OPPONENT CONTROLS NO MONSTERS (empty opponent Monster Zones), EVERY Attack-Position monster you control CAN attack directly! Always enter Battle Phase and deal damage (or lethal!) when the opponent's field is empty (unless an effect prevents attacking).
    - If the opponent DOES control monsters, a monster can ONLY attack directly over them if its card text explicitly allows direct attacks (and in Battle Phase "(DIREKTANGRIFF MÖGLICH!)" is tagged). Being a Toon monster alone does NOT grant direct attacks!
@@ -106,7 +106,7 @@ Tipp: (Optional, max 1 short line for enemy GY/field threat or keeping a Handtra
 STRIKTE FAKTEN- & KOMBO-REGELN:
 1. SCHRITT-1-FAKTEN: Schritt 1 (der sofortige nächste Klick) MUSS zu 100 % unter „LEGALE AKTIONEN GENAU JETZT“ stehen! Empfiehl in Schritt 1 niemals eine Karte/Aktion, die dort nicht legal aufgelistet ist.
 2. EXAKTE ZONE ANGEBEN: Schreibe bei JEDER Karte klar die Zone dazu (**[Hand]**, **[Feldzauber]**, **[MZ 2]**, **[Friedhof]**, **[Extra Deck]**) — besonders wenn eine Karte gleichzeitig auf dem Feld UND auf der Hand ist (z. B. klar sagen: „**Perfekte Toon-Welt [Hand]** — die 2. Kopie aus der Hand, NICHT die bereits genutzte auf dem Feld!“).
-3. DENKE DEN GANZEN ZUG VORAUS (MULTI-STEP-KOMBO): Höre nicht nach 1 Klick auf! Plane die komplette optimale Zug-Kette voraus, die sich NACH Schritt 1 öffnet (z. B. Suchen → gesuchtes Monster beschwören → dessen Beschwörungs-/Feldeffekt sofort mitnutzen → Extra-Deck-Link/Xyz/Synchro-Payoff → Battle Phase mit exakter Schadens-/Lethal-Rechnung!). Nenne als Such-/Beschwörungsziele NUR echte Karten aus „DEIN VERBLEIBENDES MAIN DECK“, Hand, Friedhof oder Extra Deck.
+3. DENKE VORAUS (2–4 SCHRITTE): Höre nicht nach 1 Klick auf! Nenne die logische 2–4-Schritte-Folge, die sich nach Schritt 1 öffnet (z. B. Suchen → Beschwören → Feldeffekt / Extra Deck → Battle Phase mit Schadensrechnung). Bleibe dabei zügig und präzise. Nenne als Such-/Beschwörungsziele NUR echte Karten aus „DEIN VERBLEIBENDES MAIN DECK“, Hand, Friedhof oder Extra Deck.
 4. KAMPF- & DIREKTANGRIFF-REGELN:
    - Ab Zug 2 gilt: Wenn der GEGNER KEINE MONSTER kontrolliert (leeres gegnerisches Monsterfeld), darf JEDES deiner Monster in Angriffsposition DIREKT angreifen! Gehe bei leerem Gegnerfeld unbedingt in die Battle Phase und mache Schaden (bzw. Lethal!), außer ein Karteneffekt verbietet Angriffe!
    - Wenn der Gegner MONSTER kontrolliert, darf ein Monster NUR dann über sie hinweg direkt angreifen, wenn sein Kartentext das explizit erlaubt (und in der Battle Phase „(DIREKTANGRIFF MÖGLICH!)“ steht). Allein „Toon-Monster“ zu sein erlaubt KEINEN Direktangriff!
@@ -131,7 +131,7 @@ Tipp: (Optional, max. 1 kurze Zeile zu Gegner-Gefahr im Feld/Friedhof oder Handf
 		userPrompt += "\n\nGib mir die EINE beste komplette Zug-Reihenfolge jetzt als klar nummerierte Schritte (inkl. Folge-Effekte, Extra Deck und Battle Phase Schaden falls möglich)."
 	}
 
-	sendReq := func(includeEffort bool) (*http.Response, []byte, error) {
+	sendReq := func(effort string) (*http.Response, []byte, error) {
 		payload := map[string]any{
 			"model": c.model,
 			"messages": []map[string]string{
@@ -139,10 +139,10 @@ Tipp: (Optional, max. 1 kurze Zeile zu Gegner-Gefahr im Feld/Friedhof oder Handf
 				{"role": "user", "content": userPrompt},
 			},
 			"temperature": 0.2,
-			"max_tokens":  8000,
+			"max_tokens":  6000,
 		}
-		if includeEffort {
-			payload["reasoning_effort"] = "medium"
+		if effort != "" {
+			payload["reasoning_effort"] = effort
 		}
 		raw, _ := json.Marshal(payload)
 		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/chat/completions", bytes.NewReader(raw))
@@ -160,13 +160,38 @@ Tipp: (Optional, max. 1 kurze Zeile zu Gegner-Gefahr im Feld/Friedhof oder Handf
 		return resp, body, nil
 	}
 
-	resp, body, err := sendReq(true)
+	parseResp := func(body []byte) (advice string, finishReason string, err error) {
+		var parsed struct {
+			Choices []struct {
+				FinishReason string `json:"finish_reason"`
+				Message      struct {
+					Content          string `json:"content"`
+					ReasoningContent string `json:"reasoning_content"`
+					Reasoning        string `json:"reasoning"`
+				} `json:"message"`
+			} `json:"choices"`
+		}
+		if err := json.Unmarshal(body, &parsed); err != nil || len(parsed.Choices) == 0 {
+			return "", "", fmt.Errorf("unexpected llm response")
+		}
+		ch := parsed.Choices[0]
+		advice = strings.TrimSpace(ch.Message.Content)
+		if advice == "" && ch.FinishReason != "length" {
+			advice = strings.TrimSpace(ch.Message.ReasoningContent)
+			if advice == "" {
+				advice = strings.TrimSpace(ch.Message.Reasoning)
+			}
+		}
+		return advice, ch.FinishReason, nil
+	}
+
+	// Use reasoning_effort="low" for fast (~3-5s) accurate combo planning without runaway thinking loops
+	resp, body, err := sendReq("low")
 	if err != nil {
 		return Response{}, err
 	}
-	// Fallback without reasoning_effort if a custom model endpoint rejects the parameter
 	if resp.StatusCode == http.StatusBadRequest {
-		resp, body, err = sendReq(false)
+		resp, body, err = sendReq("")
 		if err != nil {
 			return Response{}, err
 		}
@@ -175,24 +200,20 @@ Tipp: (Optional, max. 1 kurze Zeile zu Gegner-Gefahr im Feld/Friedhof oder Handf
 		return Response{}, fmt.Errorf("llm status %d: %s", resp.StatusCode, string(body))
 	}
 
-	var parsed struct {
-		Choices []struct {
-			FinishReason string `json:"finish_reason"`
-			Message      struct {
-				Content          string `json:"content"`
-				ReasoningContent string `json:"reasoning_content"`
-			} `json:"message"`
-		} `json:"choices"`
+	advice, finishReason, err := parseResp(body)
+	if err != nil {
+		return Response{}, err
 	}
-	if err := json.Unmarshal(body, &parsed); err != nil || len(parsed.Choices) == 0 {
-		return Response{}, fmt.Errorf("unexpected llm response")
-	}
-	advice := strings.TrimSpace(parsed.Choices[0].Message.Content)
-	if advice == "" {
-		advice = strings.TrimSpace(parsed.Choices[0].Message.ReasoningContent)
+	// Safety net: if reasoning still exhausted max_tokens (finish_reason=length), retry cleanly with reasoning disabled!
+	if advice == "" && finishReason == "length" {
+		if resp2, body2, err2 := sendReq("none"); err2 == nil && resp2.StatusCode == http.StatusOK {
+			if a2, _, e2 := parseResp(body2); e2 == nil && a2 != "" {
+				advice = a2
+			}
+		}
 	}
 	if advice == "" {
-		return Response{}, fmt.Errorf("empty llm response (finish_reason=%s)", parsed.Choices[0].FinishReason)
+		return Response{}, fmt.Errorf("empty llm response (finish_reason=%s)", finishReason)
 	}
 	return Response{
 		Enabled: true,
@@ -719,20 +740,20 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 		b.WriteString("(leer)\n")
 	}
 
-	// Player 0 Extra Deck (ALL unique cards with counts & full text)
+	// Player 0 Extra Deck (ALL unique cards with counts & compact text)
 	if len(s.Players[0].Extra) > 0 {
 		b.WriteString("\n=== DEIN EXTRA DECK (ALLE verfügbaren Spezialmonster) ===\n")
 		c.writeGroupedCards(&b, s.Players[0].Extra, lang, true)
 	}
 
-	// Player 0 Graveyard & Banished (with full texts so GY/banished effects are never missed)
+	// Player 0 Graveyard & Banished (compact summary so prompt stays fast while GY effects remain visible)
 	if len(s.Players[0].Grave) > 0 {
 		b.WriteString("\n=== DEIN FRIEDHOF ===\n")
-		c.writeGroupedCards(&b, s.Players[0].Grave, lang, true)
+		c.writeGroupedCards(&b, s.Players[0].Grave, lang, false)
 	}
 	if len(s.Players[0].Banished) > 0 {
 		b.WriteString("\n=== DEINE VERBANNTEN KARTEN ===\n")
-		c.writeGroupedCards(&b, s.Players[0].Banished, lang, true)
+		c.writeGroupedCards(&b, s.Players[0].Banished, lang, false)
 	}
 
 	// Player 0 Remaining Main Deck (sorted multiset — exact search targets for Toon World, Pot, etc.!)
@@ -802,7 +823,7 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 	}
 	if len(s.Players[1].Grave) > 0 {
 		b.WriteString("\n=== GEGNER-FRIEDHOF ===\n")
-		c.writeGroupedCards(&b, s.Players[1].Grave, lang, true)
+		c.writeGroupedCards(&b, s.Players[1].Grave, lang, false)
 	}
 	if len(s.Players[1].Banished) > 0 {
 		b.WriteString("\n=== GEGNER-VERBANNT ===\n")
