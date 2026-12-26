@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Eye, Shield, Sparkles, Swords, X } from 'lucide-react';
+import { Check, Eye, RotateCcw, Shield, Sparkles, Swords, X } from 'lucide-react';
 import { fetchCard } from '../api';
 import { t } from '../i18n';
 import { BoardState, cardArtUrl, CardMeta, Lang, LOC, POS, Prompt } from '../types';
@@ -24,6 +24,7 @@ interface Props {
   lang: Lang;
   onInspect: (code: number) => void;
   onSubmit: (action: HumanActionPayload) => void;
+  onUndo: () => void;
 }
 
 export function isFieldTargetPrompt(prompt: Prompt | undefined): boolean {
@@ -45,7 +46,7 @@ function zoneTag(loc: number, seq: number, lang: Lang): string {
   return '';
 }
 
-export const PromptModal: React.FC<Props> = ({ prompt, state, lang, onInspect, onSubmit }) => {
+export const PromptModal: React.FC<Props> = ({ prompt, state, lang, onInspect, onSubmit, onUndo }) => {
   const [selected, setSelected] = useState<number[]>([]);
   const [selectedPlaces, setSelectedPlaces] = useState<[number, number, number][]>([]);
   const [counterDraft, setCounterDraft] = useState<number[]>([]);
@@ -162,14 +163,27 @@ export const PromptModal: React.FC<Props> = ({ prompt, state, lang, onInspect, o
               <Eye className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{lang === 'de' ? 'Feld ansehen' : 'Peek Board'}</span>
             </button>
-            {prompt.cancelable && (
+            {prompt.cancelable ? (
               <button
                 onClick={() => onSubmit({ cancel: true })}
                 className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 flex items-center gap-1"
               >
                 <X className="w-3.5 h-3.5" /> {t('cancel', lang)}
               </button>
-            )}
+            ) : state.can_undo ? (
+              <button
+                onClick={onUndo}
+                className="px-2.5 py-1 rounded-lg bg-amber-950/80 hover:bg-amber-900 border border-gold/60 text-xs text-gold font-semibold flex items-center gap-1"
+                title={
+                  lang === 'de'
+                    ? 'Aktion komplett abbrechen und zum Zustand vor dem Klick zurückkehren'
+                    : 'Cancel this action and rewind to right before you clicked it'
+                }
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                {lang === 'de' ? 'Abbrechen (Undo)' : 'Cancel (Undo)'}
+              </button>
+            ) : null}
           </div>
         </div>
 

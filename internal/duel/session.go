@@ -388,9 +388,14 @@ func (s *Session) SubmitHumanAction(req ActionRequest) (BoardState, error) {
 		return s.snapshotLocked(), err
 	}
 
-	// Record checkpoint for Practice Undo BEFORE applying human move
-	// Only checkpoint "decision" prompts (idle, battle, chain, card, yesno, effectyn, option)
-	s.humanCheckpoints = append(s.humanCheckpoints, len(s.history))
+	// Only checkpoint top-level player decisions ("idle", "battle", "chain")!
+	// That way, if you accidentally activate a card and get stuck in a non-cancelable
+	// sub-prompt (like "select option" or "discard cost"), Undo cleanly rewinds back
+	// to right BEFORE you activated that card instead of trapping you mid-effect!
+	switch s.prompt.Kind {
+	case "idle", "battle", "chain":
+		s.humanCheckpoints = append(s.humanCheckpoints, len(s.history))
+	}
 	s.history = append(s.history, recordedStep{player: 0, resp: append([]byte(nil), resp...)})
 
 	s.botNoteDE = ""

@@ -9,6 +9,7 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Send,
   SkipForward,
   Sparkles,
   Swords,
@@ -70,8 +71,10 @@ export const DuelArena: React.FC<Props> = ({
     actions: CardActionOpt[];
   } | null>(null);
   const [pileModal, setPileModal] = useState<{ title: string; cards: CardView[] } | null>(null);
-  const [coachText, setCoachText] = useState<string>('');
+  const [coachHistory, setCoachHistory] = useState<{ q: string; a: string }[]>([]);
+  const [coachInput, setCoachInput] = useState('');
   const [coachLoading, setCoachLoading] = useState(false);
+  const [rightTab, setRightTab] = useState<'coach' | 'log'>('coach');
   const [mobilePanel, setMobilePanel] = useState<'none' | 'inspector' | 'log'>('none');
   const [fieldSelected, setFieldSelected] = useState<number[]>([]);
 
@@ -207,13 +210,24 @@ export const DuelArena: React.FC<Props> = ({
     }
   };
 
-  const triggerCoach = async () => {
+  const triggerCoach = async (customQuestion = '') => {
+    const q = customQuestion.trim();
+    setRightTab('coach');
     setCoachLoading(true);
     try {
-      const res = await askCoach(lang, state);
-      setCoachText(res.advice);
+      const res = await askCoach(lang, state, q);
+      const label =
+        q || (lang === 'de' ? 'Was soll ich jetzt tun?' : 'What should I do right now?');
+      setCoachHistory((prev) => [{ q: label, a: res.advice }, ...prev].slice(0, 10));
+      setCoachInput('');
     } catch {
-      setCoachText(lang === 'de' ? 'KI-Coach nicht erreichbar.' : 'AI Coach unreachable.');
+      setCoachHistory((prev) => [
+        {
+          q: q || 'KI-Coach',
+          a: lang === 'de' ? 'KI-Coach nicht erreichbar.' : 'AI Coach unreachable.',
+        },
+        ...prev,
+      ]);
     } finally {
       setCoachLoading(false);
     }
@@ -523,7 +537,7 @@ export const DuelArena: React.FC<Props> = ({
                 >
                   <Check className="w-3.5 h-3.5" /> {t('confirm', lang)}
                 </button>
-                {prompt.cancelable && (
+                {prompt.cancelable ? (
                   <button
                     onClick={() => {
                       onAction({ cancel: true });
@@ -533,7 +547,17 @@ export const DuelArena: React.FC<Props> = ({
                   >
                     {t('cancel', lang)}
                   </button>
-                )}
+                ) : state.can_undo ? (
+                  <button
+                    onClick={() => {
+                      setFieldSelected([]);
+                      onUndo();
+                    }}
+                    className="px-2 py-1 rounded-lg bg-amber-900/80 hover:bg-amber-800 border border-gold/60 text-gold text-xs font-semibold flex items-center gap-1"
+                  >
+                    <RotateCcw className="w-3 h-3" /> {lang === 'de' ? 'Abbrechen (Undo)' : 'Cancel (Undo)'}
+                  </button>
+                ) : null}
               </div>
             </div>
           ) : (state.bot_note_de || state.bot_note_en) ? (
@@ -816,56 +840,161 @@ export const DuelArena: React.FC<Props> = ({
               lang={lang}
               onInspect={(code) => setInspectCard({ code })}
               onSubmit={onAction}
+              onUndo={onUndo}
             />
           )}
         </main>
 
-        {/* Right: Duel Log + KI-Coach */}
-        <aside className="hidden lg:flex lg:col-span-3 flex-col bg-panel/70 border-l border-borderline overflow-hidden">
-          <div className="px-3 py-2 border-b border-borderline flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">{t('duelLog', lang)}</span>
+        {/* Right: Tabbed KI-Coach Assistant & Duel Log */}
+        <aside className="hidden lg:flex lg:col-span-3 flex-col bg-panel/70 border-l border-borderline overflow-hidden min-h-0">
+          <div className="px-2 py-1.5 border-b border-borderline flex items-center gap-1 shrink-0 bg-abyss/60">
             <button
-              onClick={triggerCoach}
-              disabled={coachLoading}
-              className="px-2 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-[11px] font-bold text-cyan-300 flex items-center gap-1"
+              onClick={() => setRightTab('coach')}
+              className={`flex-1 py-1 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
+                rightTab === 'coach'
+                  ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/50'
+                  : 'text-slate-400 hover:text-white'
+              }`}
             >
-              <Sparkles className="w-3 h-3" />
-              {coachLoading ? '...' : t('askCoach', lang)}
+              <Sparkles className="w-3.5 h-3.5" /> KI-Coach
+            </button>
+            <button
+              onClick={() => setRightTab('log')}
+              className={`flex-1 py-1 px-2 rounded-lg text-xs font-bold transition ${
+                rightTab === 'log'
+                  ? 'bg-gold/15 text-gold border border-gold/40'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              {t('duelLog', lang)} ({(state.recent_logs || []).length})
             </button>
           </div>
 
-          {coachText && (
-            <div className="m-2.5 p-2.5 rounded-xl bg-cyan-950/60 border border-cyan-500/40 text-xs text-slate-200 space-y-1">
-              <div className="flex justify-between items-center font-bold text-cyan-300">
-                <span>KI-Coach</span>
-                <button onClick={() => setCoachText('')} className="text-slate-400 hover:text-white">✕</button>
+          {rightTab === 'coach' ? (
+            <div className="flex-1 min-h-0 flex flex-col p-2.5 gap-2 overflow-hidden">
+              {/* Quick-Ask Beginner Chips */}
+              <div className="shrink-0 flex flex-col gap-1.5">
+                <button
+                  disabled={coachLoading}
+                  onClick={() =>
+                    triggerCoach(
+                      lang === 'de'
+                        ? 'Was ist mein bester nächster Zug? Sag mir genau, welche Karte und welchen Button ich klicken soll.'
+                        : 'What is my best next move? Tell me the exact card and button to click.',
+                    )
+                  }
+                  className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-cyan-500/25 to-blue-500/25 hover:from-cyan-500/35 hover:to-blue-500/35 border border-cyan-400/50 text-cyan-100 font-bold text-xs flex items-center justify-center gap-1.5 transition disabled:opacity-50"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-gold" />
+                  {coachLoading
+                    ? lang === 'de' ? 'Coach analysiert dein Spielfeld...' : 'Coach is analyzing your board...'
+                    : lang === 'de' ? 'Was soll ich jetzt tun?' : 'What should I do now?'}
+                </button>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    disabled={coachLoading}
+                    onClick={() =>
+                      triggerCoach(
+                        lang === 'de'
+                          ? 'Erkläre einfach, was der Bot gerade gemacht hat und ob Gefahr droht.'
+                          : 'Explain simply what the Bot just did and if I am in danger.',
+                      )
+                    }
+                    className="py-1.5 px-2 rounded-lg bg-abyss hover:bg-slate-800 border border-borderline text-[11px] text-slate-300 font-medium truncate disabled:opacity-50"
+                  >
+                    {lang === 'de' ? 'Was tat der Bot?' : 'What did Bot do?'}
+                  </button>
+                  <button
+                    disabled={coachLoading}
+                    onClick={() =>
+                      triggerCoach(
+                        lang === 'de'
+                          ? 'Erkläre meine Handkarten und wie meine beste Kombo (inkl. Extra Deck) funktioniert.'
+                          : 'Explain my hand cards and how my best combo (including Extra Deck) works.',
+                      )
+                    }
+                    className="py-1.5 px-2 rounded-lg bg-abyss hover:bg-slate-800 border border-borderline text-[11px] text-slate-300 font-medium truncate disabled:opacity-50"
+                  >
+                    {lang === 'de' ? 'Meine Kombo?' : 'My combo?'}
+                  </button>
+                </div>
               </div>
-              <p className="whitespace-pre-wrap leading-relaxed">{coachText}</p>
+
+              {/* Coach Responses */}
+              <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-0.5">
+                {coachHistory.length === 0 ? (
+                  <div className="rounded-xl bg-abyss/70 border border-borderline p-3 text-xs text-slate-400 leading-relaxed space-y-1.5">
+                    <div className="font-bold text-cyan-300">
+                      {lang === 'de' ? 'Dein persönlicher Duell-Assistent' : 'Your Personal Duel Coach'}
+                    </div>
+                    <p>
+                      {lang === 'de'
+                        ? 'Der KI-Coach liest alle deine Handkarten, dein Extra Deck, das gegnerische Feld und genau deine aktuell legalen Züge — und sagt dir Schritt für Schritt, was du klicken kannst.'
+                        : 'The AI Coach reads your full hand, Extra Deck, opponent field, and exact currently legal moves — giving you step-by-step click instructions.'}
+                    </p>
+                  </div>
+                ) : (
+                  coachHistory.map((item, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-xl bg-cyan-950/45 border border-cyan-500/35 p-2.5 text-xs space-y-1.5"
+                    >
+                      <div className="text-[11px] font-bold text-gold">{item.q}</div>
+                      <div className="text-slate-100 whitespace-pre-wrap leading-relaxed">
+                        {item.a}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+
+              {/* Free Question Input */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (coachInput.trim() && !coachLoading) triggerCoach(coachInput);
+                }}
+                className="shrink-0 flex gap-1.5"
+              >
+                <input
+                  value={coachInput}
+                  onChange={(e) => setCoachInput(e.target.value)}
+                  placeholder={lang === 'de' ? 'Eigene Frage stellen...' : 'Ask anything...'}
+                  className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-obsidian border border-borderline text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-cyanfx"
+                />
+                <button
+                  type="submit"
+                  disabled={coachLoading || !coachInput.trim()}
+                  className="px-2.5 py-1.5 rounded-lg bg-cyan-500 disabled:opacity-40 hover:bg-cyan-400 text-obsidian font-bold"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                </button>
+              </form>
+            </div>
+          ) : (
+            <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-1.5 text-xs">
+              {(state.recent_logs || []).slice().reverse().map((l) => (
+                <div
+                  key={l.id}
+                  onClick={() => l.card_code && setInspectCard({ code: l.card_code })}
+                  className={`px-2.5 py-1.5 rounded-lg border ${
+                    l.kind === 'turn'
+                      ? 'bg-amber-950/35 border-amber-700/50 text-gold font-bold'
+                      : l.kind === 'damage'
+                        ? 'bg-rose-950/35 border-rose-800/50 text-rose-200'
+                        : l.kind === 'chain'
+                          ? 'bg-cyan-950/35 border-cyan-800/50 text-cyan-200'
+                          : 'bg-abyss/70 border-borderline/60 text-slate-300'
+                  } ${l.card_code ? 'cursor-pointer hover:border-cyanfx' : ''}`}
+                >
+                  <span className="text-[10px] font-mono text-slate-500 mr-1.5">
+                    T{l.turn} {l.phase}
+                  </span>
+                  {lang === 'de' ? l.text_de : l.text_en}
+                </div>
+              ))}
             </div>
           )}
-
-          <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5 text-xs">
-            {(state.recent_logs || []).slice().reverse().map((l) => (
-              <div
-                key={l.id}
-                onClick={() => l.card_code && setInspectCard({ code: l.card_code })}
-                className={`px-2.5 py-1.5 rounded-lg border ${
-                  l.kind === 'turn'
-                    ? 'bg-amber-950/35 border-amber-700/50 text-gold font-bold'
-                    : l.kind === 'damage'
-                      ? 'bg-rose-950/35 border-rose-800/50 text-rose-200'
-                      : l.kind === 'chain'
-                        ? 'bg-cyan-950/35 border-cyan-800/50 text-cyan-200'
-                        : 'bg-abyss/70 border-borderline/60 text-slate-300'
-                } ${l.card_code ? 'cursor-pointer hover:border-cyanfx' : ''}`}
-              >
-                <span className="text-[10px] font-mono text-slate-500 mr-1.5">
-                  T{l.turn} {l.phase}
-                </span>
-                {lang === 'de' ? l.text_de : l.text_en}
-              </div>
-            ))}
-          </div>
         </aside>
       </div>
 

@@ -61,7 +61,7 @@ func main() {
 	srv := &Server{
 		cat:        cat,
 		decks:      deckStore,
-		coach:      coach.NewFromEnv(),
+		coach:      coach.NewFromEnv(cat),
 		passcode:   passcode,
 		webDir:     webDir,
 		scriptsDir: scriptsDir,
