@@ -109,3 +109,22 @@ export async function askCoach(lang: Lang, state: BoardState, question = ''): Pr
   }
   return data;
 }
+
+const tldrCache = new Map<string, string>();
+
+export async function askCardTLDR(cardId: number, lang: Lang): Promise<string> {
+  const key = `${cardId}:${lang}`;
+  if (tldrCache.has(key)) return tldrCache.get(key)!;
+  const res = await fetch('/api/coach/card-tldr', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ card_id: cardId, lang }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || `HTTP ${res.status}`);
+  }
+  const advice = (data.advice || '').trim();
+  if (advice) tldrCache.set(key, advice);
+  return advice;
+}

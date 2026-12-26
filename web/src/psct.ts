@@ -175,3 +175,95 @@ export function tokenizePSCT(text: string, lang: Lang): TextSegment[] {
       return hit ? { text: part, term: hit.term } : { text: part };
     });
 }
+
+export interface CardBullet {
+  tag: 'material' | 'quick' | 'trigger' | 'effect' | 'limit';
+  labelDE: string;
+  labelEN: string;
+  condition?: string;
+  body: string;
+}
+
+/**
+ * Deterministically breaks dense PSCT card walls-of-text into crisp, scannable bullet points
+ * (summoning materials, quick effects, condition -> effect splits, and once-per-turn limits)
+ * instantaneously for all 15,200+ cards!
+ */
+export function parseCardBullets(text: string, isExtraDeck: boolean): CardBullet[] {
+  if (!text) return [];
+  const rawLines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const bullets: CardBullet[] = [];
+  let startIdx = 0;
+
+  // Extra Deck monsters put their summoning recipe on line 1 (e.g. "2 Monster der Stufe 4" or "1 Empfänger + 1+ Nicht-Empfänger")
+  if (isExtraDeck && rawLines.length > 1 && rawLines[0].length < 130 && !rawLines[0].startsWith('[')) {
+    bullets.push({
+      tag: 'material',
+      labelDE: 'Material',
+      labelEN: 'Materials',
+      body: rawLines[0],
+    });
+    startIdx = 1;
+  }
+
+  const rest = rawLines.slice(startIdx).join(' ');
+  // Split into sentences while respecting quotes and bullet symbols (●)
+  const rawSentences = rest
+    .replace(/●/g, '\n● ')
+    .split(/(?<=[.!?])\s+(?=[A-ZÄÖÜ„"●\[])|\n+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  for (const s of rawSentences) {
+    // Pull "hard once per turn" restrictions into a compact Limit pill
+    if (
+      /^(Du kannst (jeden|diesen|nur 1)|You can only (use|activate))/i.test(s) &&
+      /(einmal pro Spielzug|once per turn)/i.test(s)
+    ) {
+      bullets.push({
+        tag: 'limit',
+        labelDE: 'Limit',
+        labelEN: 'Limit',
+        body: s
+          .replace(/Du kannst jeden Effekt von „[^“]+“ nur einmal pro Spielzug verwenden\.?/i, 'Jeder Effekt 1× pro Zug.')
+          .replace(/Du kannst diesen Effekt von „[^“]+“ nur einmal pro Spielzug verwenden\.?/i, 'Effekt 1× pro Zug.')
+          .replace(/You can only use each effect of "[^"]+" once per turn\.?/i, 'Each effect 1× per turn.'),
+      });
+      continue;
+    }
+
+    const isQuick = /(Schnelleffekt|Quick Effect|Spielzug eines beliebigen Spielers|either player's turn)/i.test(s);
+
+    // Split PSCT "Condition / Cost : ; Effect" so the actual payoff stands out cleanly!
+    const semiIdx = s.indexOf(';');
+    const colonIdx = s.indexOf(':');
+    let condition: string | undefined;
+    let body = s;
+
+    if (semiIdx > 0 && semiIdx < s.length - 4) {
+      condition = s.slice(0, semiIdx).trim();
+      body = s.slice(semiIdx + 1).trim();
+    } else if (colonIdx > 0 && colonIdx < s.length - 4 && !s.startsWith('[')) {
+      condition = s.slice(0, colonIdx).trim();
+      body = s.slice(colonIdx + 1).trim();
+    }
+
+    if (body) {
+      body = body.charAt(0).toUpperCase() + body.slice(1);
+    }
+
+    bullets.push({
+      tag: isQuick ? 'quick' : condition ? 'trigger' : 'effect',
+      labelDE: isQuick ? 'Schnell' : condition ? 'Effekt' : 'Passiv',
+      labelEN: isQuick ? 'Quick' : condition ? 'Effect' : 'Passive',
+      condition,
+      body,
+    });
+  }
+
+  return bullets;
+}

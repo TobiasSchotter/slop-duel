@@ -87,6 +87,7 @@ func main() {
 	mux.HandleFunc("POST /api/decks/import-ydk", srv.auth(srv.handleDeckImportYDK))
 	mux.HandleFunc("GET /api/decks/{id}/ydk", srv.auth(srv.handleDeckExportYDK))
 	mux.HandleFunc("POST /api/coach/explain", srv.auth(srv.handleCoachExplain))
+	mux.HandleFunc("POST /api/coach/card-tldr", srv.auth(srv.handleCoachCardTLDR))
 	mux.HandleFunc("GET /api/duel/ws", srv.auth(srv.handleDuelWS))
 
 	// Static SPA frontend
@@ -367,6 +368,23 @@ func (s *Server) handleCoachExplain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp, err := s.coach.Explain(r.Context(), req)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleCoachCardTLDR(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		CardID uint32 `json:"card_id"`
+		Lang   string `json:"lang"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil || req.CardID == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid card_id"})
+		return
+	}
+	resp, err := s.coach.ExplainCard(r.Context(), req.CardID, req.Lang)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return

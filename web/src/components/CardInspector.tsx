@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { BookOpen, Sparkles } from 'lucide-react';
-import { fetchCard } from '../api';
+import { BookOpen, Loader2, Sparkles } from 'lucide-react';
+import { askCardTLDR, fetchCard } from '../api';
 import { t } from '../i18n';
-import { GlossaryTerm, tokenizePSCT } from '../psct';
-import { attrLabel, cardArtUrl, CardMeta, cardTypeLabel, CardView, Lang, TYPE } from '../types';
+import { GlossaryTerm, parseCardBullets, tokenizePSCT } from '../psct';
+import { attrLabel, cardArtUrl, CardMeta, cardTypeLabel, CardView, isExtraDeckCard, Lang, TYPE } from '../types';
 
 interface Props {
   cardId: number | null;
@@ -17,11 +17,23 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
   const [meta, setMeta] = useState<CardMeta | null>(null);
   const [activeTerm, setActiveTerm] = useState<GlossaryTerm | null>(null);
   const [zoomOpen, setZoomOpen] = useState(false);
+  const [textMode, setTextMode] = useState<'short' | 'full'>(() =>
+    localStorage.getItem('slop_duel_card_text_mode') === 'full' ? 'full' : 'short',
+  );
+  const [aiTldr, setAiTldr] = useState<string>('');
+  const [aiLoading, setAiLoading] = useState(false);
+
+  const switchMode = (m: 'short' | 'full') => {
+    setTextMode(m);
+    localStorage.setItem('slop_duel_card_text_mode', m);
+  };
 
   useEffect(() => {
     let alive = true;
     setActiveTerm(null);
     setZoomOpen(false);
+    setAiTldr('');
+    setAiLoading(false);
     if (!cardId) {
       setMeta(null);
       return;
@@ -33,6 +45,19 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
       alive = false;
     };
   }, [cardId]);
+
+  const loadAiTldr = async () => {
+    if (!meta || aiLoading) return;
+    setAiLoading(true);
+    try {
+      const txt = await askCardTLDR(meta.id, lang);
+      setAiTldr(txt);
+    } catch {
+      setAiTldr(lang === 'de' ? 'KI-Kurzfassung gerade nicht verfügbar.' : 'AI TL;DR unavailable.');
+    } finally {
+      setAiLoading(false);
+    }
+  };
 
   if (!cardId || !meta) {
     return (
@@ -65,6 +90,27 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
   const atk = liveCard && liveCard.code === meta.id && liveCard.attack !== undefined ? liveCard.attack : meta.atk;
   const def = liveCard && liveCard.code === meta.id && liveCard.defense !== undefined ? liveCard.defense : meta.def;
   const segments = beginnerHelp ? tokenizePSCT(desc, lang) : [{ text: desc }];
+  const bullets = parseCardBullets(desc, isExtraDeckCard(meta.type));
+
+  const renderInteractiveText = (raw: string) => {
+    const segs = beginnerHelp ? tokenizePSCT(raw, lang) : [{ text: raw }];
+    return segs.map((seg, i) =>
+      seg.term ? (
+        <button
+          key={i}
+          type="button"
+          onMouseEnter={() => setActiveTerm(seg.term!)}
+          onClick={() => setActiveTerm(activeTerm?.key === seg.term!.key ? null : seg.term!)}
+          className="inline px-1 mx-0.5 rounded bg-cyan-950/80 hover:bg-cyan-900/90 text-cyan-300 border-b border-dashed border-cyan-400 font-medium transition cursor-help text-left"
+          title={lang === 'de' ? seg.term.titleDE : seg.term.titleEN}
+        >
+          {seg.text}
+        </button>
+      ) : (
+        <React.Fragment key={i}>{seg.text}</React.Fragment>
+      ),
+    );
+  };
 
   return (
     <div className="flex flex-col h-full overflow-y-auto p-3 gap-3 text-sm">
@@ -146,25 +192,130 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
         </div>
       </div>
 
-      {/* Effect Text with interactive PSCT keyword chips */}
-      <div className="rounded-xl bg-abyss/90 border border-borderline p-3 leading-relaxed text-[13px] text-slate-200 whitespace-pre-wrap">
-        {segments.map((seg, i) =>
-          seg.term ? (
-            <button
-              key={i}
-              type="button"
-              onMouseEnter={() => setActiveTerm(seg.term!)}
-              onClick={() => setActiveTerm(activeTerm?.key === seg.term!.key ? null : seg.term!)}
-              className="inline px-1 mx-0.5 rounded bg-cyan-950/80 hover:bg-cyan-900/90 text-cyan-300 border-b border-dashed border-cyan-400 font-medium transition cursor-help text-left"
-              title={lang === 'de' ? seg.term.titleDE : seg.term.titleEN}
-            >
-              {seg.text}
-            </button>
-          ) : (
-            <React.Fragment key={i}>{seg.text}</React.Fragment>
-          ),
-        )}
+      {/* Text Mode Switcher: Kurz (Stichpunkte) | Original + 1-Click KI-TL;DR */}
+      <div className="flex items-center justify-between gap-1.5">
+        <div className="inline-flex rounded-lg bg-obsidian border border-borderline p-0.5 text-[11px] font-bold">
+          <button
+            type="button"
+            onClick={() => switchMode('short')}
+            className={`px-2 py-0.5 rounded-md transition ${
+              textMode === 'short' ? 'bg-cyan-500/25 text-cyan-200' : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            {lang === 'de' ? 'Kurz (Punkte)' : 'Bullets'}
+          </button>
+          <button
+            type="button"
+            onClick={() => switchMode('full')}
+            className={`px-2 py-0.5 rounded-md transition ${
+              textMode === 'full' ? 'bg-gold/20 text-gold' : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            {lang === 'de' ? 'Originaltext' : 'Full Text'}
+          </button>
+        </div>
+        <button
+          type="button"
+          disabled={aiLoading}
+          onClick={loadAiTldr}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-cyan-950/60 hover:bg-cyan-900/70 border border-cyan-500/40 text-[10px] font-bold text-cyan-200 transition disabled:opacity-50"
+          title={lang === 'de' ? 'Karte per KI in 2-3 ganz einfachen Sätzen zusammenfassen' : 'AI 2-3 bullet plain summary'}
+        >
+          {aiLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3 text-gold" />}
+          {lang === 'de' ? 'KI-Kurz' : 'AI TL;DR'}
+        </button>
       </div>
+
+      {/* Optional On-Demand AI TL;DR Box */}
+      {aiTldr && (
+        <div className="rounded-xl bg-amber-950/40 border border-gold/50 p-2.5 text-xs text-amber-50 space-y-1">
+          <div className="flex items-center justify-between text-[10px] font-bold text-gold">
+            <span className="flex items-center gap-1">
+              <Sparkles className="w-3 h-3" /> {lang === 'de' ? 'KI-Zusammenfassung' : 'AI Summary'}
+            </span>
+            <button type="button" onClick={() => setAiTldr('')} className="text-slate-400 hover:text-white">
+              ✕
+            </button>
+          </div>
+          <div className="whitespace-pre-wrap leading-relaxed">
+            {aiTldr.split(/(\*\*[^*]+\*\*)/g).map((seg, i) =>
+              seg.startsWith('**') && seg.endsWith('**') ? (
+                <strong key={i} className="text-gold">{seg.slice(2, -2)}</strong>
+              ) : (
+                <React.Fragment key={i}>{seg}</React.Fragment>
+              ),
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Effect Text: Structured Bullet Points OR Full Verbatim Official Text */}
+      {textMode === 'short' && bullets.length > 0 ? (
+        <div className="rounded-xl bg-abyss/90 border border-borderline p-2.5 space-y-2 text-[12px] leading-snug">
+          {bullets.map((b, idx) => (
+            <div
+              key={idx}
+              className={`rounded-lg p-2 border ${
+                b.tag === 'material'
+                  ? 'bg-purple-950/35 border-purple-500/40'
+                  : b.tag === 'quick'
+                    ? 'bg-cyan-950/35 border-cyan-500/40'
+                    : b.tag === 'limit'
+                      ? 'bg-slate-900/70 border-slate-700/60 text-slate-400 text-[11px]'
+                      : 'bg-obsidian/70 border-borderline/70'
+              }`}
+            >
+              <div className="flex items-start gap-1.5">
+                <span
+                  className={`shrink-0 px-1.5 py-0.2 rounded text-[9px] font-black uppercase mt-0.5 ${
+                    b.tag === 'material'
+                      ? 'bg-purple-500/25 text-purple-200'
+                      : b.tag === 'quick'
+                        ? 'bg-cyan-500/25 text-cyan-200'
+                        : b.tag === 'limit'
+                          ? 'bg-slate-800 text-slate-400'
+                          : b.tag === 'trigger'
+                            ? 'bg-amber-500/20 text-gold'
+                            : 'bg-emerald-500/20 text-emerald-300'
+                  }`}
+                >
+                  {lang === 'de' ? b.labelDE : b.labelEN}
+                </span>
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  {b.condition && (
+                    <div className="text-[11px] text-slate-400">
+                      {renderInteractiveText(b.condition)}
+                    </div>
+                  )}
+                  <div className={b.tag === 'limit' ? 'text-slate-400' : 'text-slate-100'}>
+                    {b.condition ? '→ ' : ''}
+                    {renderInteractiveText(b.body)}
+                  </div>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="rounded-xl bg-abyss/90 border border-borderline p-3 leading-relaxed text-[13px] text-slate-200 whitespace-pre-wrap">
+          {segments.map((seg, i) =>
+            seg.term ? (
+              <button
+                key={i}
+                type="button"
+                onMouseEnter={() => setActiveTerm(seg.term!)}
+                onClick={() => setActiveTerm(activeTerm?.key === seg.term!.key ? null : seg.term!)}
+                className="inline px-1 mx-0.5 rounded bg-cyan-950/80 hover:bg-cyan-900/90 text-cyan-300 border-b border-dashed border-cyan-400 font-medium transition cursor-help text-left"
+                title={lang === 'de' ? seg.term.titleDE : seg.term.titleEN}
+              >
+                {seg.text}
+              </button>
+            ) : (
+              <React.Fragment key={i}>{seg.text}</React.Fragment>
+            ),
+          )}
+        </div>
+      )}
 
       {/* Active PSCT Tooltip Box */}
       {beginnerHelp && activeTerm && (

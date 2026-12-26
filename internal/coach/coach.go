@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/TobiasSchotter/slop-duel/internal/catalog"
@@ -20,11 +21,12 @@ import (
 // with full ground-truth card effect texts and currently legal actions so advice is accurate
 // and genuinely helpful for beginners.
 type Coach struct {
-	cat     *catalog.Catalog
-	baseURL string
-	apiKey  string
-	model   string
-	client  *http.Client
+	cat       *catalog.Catalog
+	baseURL   string
+	apiKey    string
+	model     string
+	client    *http.Client
+	cardCache sync.Map // map["id:lang"]string
 }
 
 func NewFromEnv(cat *catalog.Catalog) *Coach {
@@ -82,19 +84,23 @@ func (c *Coach) Explain(ctx context.Context, req Request) (Response, error) {
 
 	var sysPrompt string
 	if lang == "en" {
-		sysPrompt = `You are a friendly, super-clear Yu-Gi-Oh! Master Rule 5 coach guiding a returning beginner.
-Rules for your reply:
-- ONLY reference cards and actions that actually exist in the provided BOARD STATE and LEGAL ACTIONS list! Never invent cards or illegal plays.
-- Be concrete and actionable: tell the player EXACTLY which card to click and which action button to pick (e.g., "1. Click **Sage with Eyes of Blue** in your hand -> **Normal Summon** to search...").
-- Explain briefly WHY in simple terms (no jargon without explaining it).
-- Keep answers clearly structured with short numbered steps (1–5), thorough enough so multi-step combos and Extra Deck summons make complete sense.`
+		sysPrompt = `You are a sharp, beginner-friendly Yu-Gi-Oh! Master Rule 5 coach.
+Rules:
+- ALWAYS check EVERY zone before answering: Hand, Field, Graveyard, Opponent Field, AND your entire Extra Deck (Synchro/Xyz/Link/Fusion lines)! Never forget playable Extra Deck summons or combos that unlock an Extra Deck boss.
+- ONLY recommend cards and actions that actually exist in the BOARD STATE and LEGAL ACTIONS list.
+- Keep your FINAL ANSWER super short, crisp, and scannable (no walls of text, max 4–5 short bullets):
+  • **Plan:** 1 short sentence (overall goal this turn, including Extra Deck payoff if possible).
+  • **1. / 2. / 3.:** Exact clicks (**Card** → **Button** / **EXTRA**).
+  • **Note:** 1 short line ONLY if important (e.g. keep Ash Blossom in hand / watch out for enemy monster).`
 	} else {
-		sysPrompt = `Du bist ein freundlicher, geduldiger Yu-Gi-Oh! Master-Rule-5-Coach für einen Wiedereinsteiger.
-Wichtige Regeln für deine Antwort:
-- Nenne NUR Karten und Aktionen, die wirklich im gelieferten SPIELFELD-ZUSTAND und unter LEGALE AKTIONEN stehen! Erfinde niemals Karten oder illegale Züge.
-- Sei super konkret und Schritt-für-Schritt: Sag genau, auf welche Karte der Spieler klicken und welchen Button er wählen soll (z. B. „1. Klicke auf **Weiser mit den blauen Augen** auf deiner Hand → **Normalbeschwören**, um...“).
-- Erkläre kurz und verständlich WARUM (ohne unverständlichen Profi-Jargon).
-- Antworte auf Deutsch, klar strukturiert mit kurzen Stichpunkten oder konkreten Schritten (1–5), gerne ausführlich genug, damit auch mehrstufige Kombos und Extra-Deck-Beschwörungen verständlich sind.`
+		sysPrompt = `Du bist ein präziser, anfängerfreundlicher Yu-Gi-Oh! Master-Rule-5-Coach.
+Wichtige Regeln:
+- Prüfe VOR deiner Antwort IMMER ALLE Zonen vollständig: Hand, eigenes Feld, Friedhof, gegnerisches Feld UND das gesamte Extra Deck (Synchro/Xyz/Link/Fusion)! Vergiss niemals mögliche Extra-Deck-Beschwörungen oder Kombos, die ein Extra-Deck-Monster freischalten!
+- Nenne NUR Karten und Aktionen, die wirklich im SPIELFELD-ZUSTAND und unter LEGALE AKTIONEN stehen.
+- Halte deine FINALE ANTWORT extrem kurz, knackig und sofort lesbar (keine Textwände, max. 4–5 kurze Stichpunkte):
+  • **Plan:** 1 kurzer Satz (Ziel dieses Zugs, inkl. Extra-Deck-Ziel falls möglich).
+  • **1. / 2. / 3.:** Exakte Klick-Schritte (**Karte** → **Button** bzw. **EXTRA** anklicken).
+  • **Tipp:** max. 1 kurze Zeile (z. B. Handfalle auf der Hand behalten / Gefahr beachten).`
 	}
 
 	summary := c.summarizeBoard(req.State, lang)
@@ -249,17 +255,15 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 		b.WriteString("(leer)\n")
 	}
 
-	// Player 0 Extra Deck (summary of unique bosses)
+	// Player 0 Extra Deck (ALL unique Extra Deck monsters so Coach never forgets Fusion/Synchro/Xyz/Link!)
 	if len(s.Players[0].Extra) > 0 {
-		b.WriteString("\n=== DEIN EXTRA DECK (verfügbare Spezialmonster) ===\n")
+		b.WriteString("\n=== DEIN EXTRA DECK (ALLE verfügbaren Spezialmonster — immer mitprüfen!) ===\n")
 		seen := map[uint32]bool{}
-		count := 0
 		for _, ex := range s.Players[0].Extra {
-			if seen[ex.Code] || count >= 8 {
+			if seen[ex.Code] {
 				continue
 			}
 			seen[ex.Code] = true
-			count++
 			fmt.Fprintf(&b, "- %s\n", c.cardBrief(ex.Code, lang))
 		}
 	}
@@ -364,4 +368,96 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 		}
 	}
 	return b.String()
+}
+
+// ExplainCard returns a cached, ultra-short 2-4 bullet plain-language summary of a single card.
+func (c *Coach) ExplainCard(ctx context.Context, cardID uint32, lang string) (Response, error) {
+	if !c.Enabled() {
+		return Response{Enabled: false, Advice: "KI-Coach nicht konfiguriert."}, nil
+	}
+	if lang != "en" {
+		lang = "de"
+	}
+	cacheKey := fmt.Sprintf("%d:%s", cardID, lang)
+	if v, ok := c.cardCache.Load(cacheKey); ok {
+		return Response{Enabled: true, Advice: v.(string), Model: c.model}, nil
+	}
+
+	m, ok := c.cat.Get(cardID)
+	if !ok {
+		return Response{}, fmt.Errorf("card not found")
+	}
+	name := m.NameDE
+	desc := m.DescDE
+	if lang == "en" || name == "" {
+		name = m.NameEN
+		desc = m.DescEN
+	}
+
+	sys := "Fasse diese Yu-Gi-Oh!-Karte für einen Anfänger extrem kurz in 2–4 knappen Stichpunkten auf Deutsch zusammen (• Was sie macht, • Wann man sie nutzt / Kosten, • Besonderheit). Kein Roman, keine Einleitung!"
+	if lang == "en" {
+		sys = "Summarize this Yu-Gi-Oh! card for a beginner in 2–4 ultra-short bullet points (• What it does, • When/cost to use it, • Key tip). No intro, no fluff!"
+	}
+
+	call := func(includeEffort bool) (*http.Response, []byte, error) {
+		payload := map[string]any{
+			"model": c.model,
+			"messages": []map[string]string{
+				{"role": "system", "content": sys},
+				{"role": "user", "content": fmt.Sprintf("Karte: %s\nText: %s", name, desc)},
+			},
+			"temperature": 0.2,
+			"max_tokens":  2000,
+		}
+		if includeEffort {
+			payload["reasoning_effort"] = "low"
+		}
+		raw, _ := json.Marshal(payload)
+		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/chat/completions", bytes.NewReader(raw))
+		if err != nil {
+			return nil, nil, err
+		}
+		httpReq.Header.Set("Content-Type", "application/json")
+		httpReq.Header.Set("Authorization", "Bearer "+c.apiKey)
+		resp, err := c.client.Do(httpReq)
+		if err != nil {
+			return nil, nil, err
+		}
+		defer resp.Body.Close()
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		return resp, body, nil
+	}
+
+	resp, body, err := call(true)
+	if err != nil {
+		return Response{}, err
+	}
+	if resp.StatusCode == http.StatusBadRequest {
+		resp, body, err = call(false)
+		if err != nil {
+			return Response{}, err
+		}
+	}
+	if resp.StatusCode != http.StatusOK {
+		return Response{}, fmt.Errorf("llm status %d", resp.StatusCode)
+	}
+	var parsed struct {
+		Choices []struct {
+			Message struct {
+				Content          string `json:"content"`
+				ReasoningContent string `json:"reasoning_content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil || len(parsed.Choices) == 0 {
+		return Response{}, fmt.Errorf("unexpected llm response")
+	}
+	advice := strings.TrimSpace(parsed.Choices[0].Message.Content)
+	if advice == "" {
+		advice = strings.TrimSpace(parsed.Choices[0].Message.ReasoningContent)
+	}
+	if advice != "" {
+		c.cardCache.Store(cacheKey, advice)
+	}
+	return Response{Enabled: true, Advice: advice, Model: c.model}, nil
 }
