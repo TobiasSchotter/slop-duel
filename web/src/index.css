@@ -43,3 +43,75 @@
     radial-gradient(ellipse at 50% 50%, rgba(30, 58, 138, 0.25) 0%, rgba(8, 13, 26, 0.96) 72%),
     linear-gradient(180deg, rgba(15, 23, 42, 0.95) 0%, rgba(8, 13, 26, 0.98) 100%);
 }
+
+@keyframes attackSlash {
+  0% {
+    opacity: 0;
+    transform: scale(0.6) rotate(-18deg) translateX(-40%);
+  }
+  25% {
+    opacity: 1;
+    transform: scale(1.08) rotate(-18deg) translateX(0%);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.25) rotate(-18deg) translateX(35%);
+  }
+}
+
+@keyframes floatDamage {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.75);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-34px) scale(0.95);
+  }
+}
+
+@keyframes boardImpact {
+  0%, 100% { transform: translate(0, 0); }
+  20% { transform: translate(-5px, 3px); }
+  45% { transform: translate(5px, -3px); }
+  70% { transform: translate(-3px, 2px); }
+}
+
+@keyframes eventPop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -40%) scale(0.86);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.03);
+  }
+  82% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -62%) scale(0.96);
+  }
+}
+
+.anim-slash {
+  animation: attackSlash 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.anim-damage {
+  animation: floatDamage 1.25s ease-out forwards;
+}
+
+.anim-impact {
+  animation: boardImpact 0.35s ease-in-out;
+}
+
+.anim-event-pop {
+  animation: eventPop 1.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}

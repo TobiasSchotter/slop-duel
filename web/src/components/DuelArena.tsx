@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Bot,
@@ -6,6 +6,7 @@ import {
   Crosshair,
   Flag,
   Layers,
+  Music,
   Pause,
   Play,
   RotateCcw,
@@ -14,10 +15,13 @@ import {
   Sparkles,
   Swords,
   Trophy,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { askCoach } from '../api';
 import { t } from '../i18n';
+import { duelAudio } from '../sound';
 import {
   BoardState,
   cardArtUrl,
@@ -81,6 +85,103 @@ export const DuelArena: React.FC<Props> = ({
   const [rightTab, setRightTab] = useState<'coach' | 'log'>('coach');
   const [mobilePanel, setMobilePanel] = useState<'none' | 'inspector' | 'log'>('none');
   const [fieldSelected, setFieldSelected] = useState<number[]>([]);
+  const [sfxOn, setSfxOn] = useState(() => duelAudio.isSfxEnabled());
+  const [musicOn, setMusicOn] = useState(() => duelAudio.isMusicEnabled());
+
+  // Visual FX state (floating LP deltas, attack slash, summon/effect callout, board impact)
+  const [lpDelta, setLpDelta] = useState<{ p0?: number; p1?: number; key: number }>({ key: 0 });
+  const [fxBanner, setFxBanner] = useState<{
+    key: number;
+    kind: 'attack' | 'summon' | 'chain';
+    text: string;
+    cardCode?: number;
+  } | null>(null);
+  const [boardShake, setBoardShake] = useState(false);
+
+  const prevLpRef = useRef<[number, number]>([state.players[0].lp, state.players[1].lp]);
+  const prevLogIdRef = useRef<number>(
+    state.recent_logs && state.recent_logs.length > 0
+      ? state.recent_logs[state.recent_logs.length - 1].id
+      : 0,
+  );
+  const prevWinnerRef = useRef<number | null | undefined>(state.winner);
+
+  // React to LP changes & new duel events with crisp audio + visual FX!
+  useEffect(() => {
+    const [old0, old1] = prevLpRef.current;
+    const cur0 = state.players[0].lp;
+    const cur1 = state.players[1].lp;
+    if (cur0 !== old0 || cur1 !== old1) {
+      const d0 = cur0 - old0;
+      const d1 = cur1 - old1;
+      setLpDelta({ p0: d0 !== 0 ? d0 : undefined, p1: d1 !== 0 ? d1 : undefined, key: Date.now() });
+      if (d0 < 0 || d1 < 0) {
+        duelAudio.playDamage();
+        setBoardShake(true);
+        setTimeout(() => setBoardShake(false), 380);
+      }
+      prevLpRef.current = [cur0, cur1];
+    }
+
+    const logs = state.recent_logs || [];
+    const newLogs = logs.filter((l) => l.id > prevLogIdRef.current);
+    if (newLogs.length > 0) {
+      prevLogIdRef.current = newLogs[newLogs.length - 1].id;
+      const attackEv = [...newLogs].reverse().find((l) => l.kind === 'attack');
+      const summonEv = [...newLogs].reverse().find((l) => l.kind === 'summon');
+      const chainEv = [...newLogs].reverse().find((l) => l.kind === 'chain');
+      const drawEv = newLogs.find((l) => l.kind === 'move');
+
+      if (attackEv) {
+        duelAudio.playAttack();
+        setFxBanner({
+          key: attackEv.id,
+          kind: 'attack',
+          text: lang === 'de' ? attackEv.text_de : attackEv.text_en,
+          cardCode: attackEv.card_code,
+        });
+      } else if (summonEv) {
+        const isSp = summonEv.text_en.includes('Special');
+        duelAudio.playSummon(isSp);
+        if (isSp) {
+          setFxBanner({
+            key: summonEv.id,
+            kind: 'summon',
+            text: lang === 'de' ? summonEv.text_de : summonEv.text_en,
+            cardCode: summonEv.card_code,
+          });
+        }
+      } else if (chainEv) {
+        duelAudio.playChain(state.chain?.length || 1);
+        setFxBanner({
+          key: chainEv.id,
+          kind: 'chain',
+          text: lang === 'de' ? chainEv.text_de : chainEv.text_en,
+          cardCode: chainEv.card_code,
+        });
+      } else if (drawEv) {
+        duelAudio.playDraw();
+      }
+    }
+
+    if (state.winner != null && prevWinnerRef.current == null) {
+      duelAudio.playWin(state.winner === 0);
+    }
+    prevWinnerRef.current = state.winner;
+  }, [state, lang]);
+
+  // Clear transient visual FX banner after animation completes
+  useEffect(() => {
+    if (!fxBanner) return;
+    const timer = window.setTimeout(() => setFxBanner(null), 1500);
+    return () => clearTimeout(timer);
+  }, [fxBanner]);
+
+  useEffect(() => {
+    if (!lpDelta.p0 && !lpDelta.p1) return;
+    const timer = window.setTimeout(() => setLpDelta({ key: lpDelta.key }), 1300);
+    return () => clearTimeout(timer);
+  }, [lpDelta]);
 
   const prompt = state.prompt;
   const fieldTargetMode = isFieldTargetPrompt(prompt);
@@ -641,6 +742,39 @@ export const DuelArena: React.FC<Props> = ({
           </button>
 
           <button
+            onClick={() => {
+              const next = !musicOn;
+              setMusicOn(next);
+              duelAudio.setMusicEnabled(next);
+            }}
+            className={`px-2 py-1 rounded-lg border flex items-center gap-1 text-[11px] font-semibold transition ${
+              musicOn
+                ? 'bg-cyan-500/20 border-cyanfx text-cyan-200'
+                : 'bg-panel border-borderline text-slate-400 hover:text-white'
+            }`}
+            title={lang === 'de' ? 'Chill Duell-Musik an/aus' : 'Toggle chill battle music'}
+          >
+            <Music className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">{musicOn ? 'BGM' : 'BGM'}</span>
+          </button>
+
+          <button
+            onClick={() => {
+              const next = !sfxOn;
+              setSfxOn(next);
+              duelAudio.setSfxEnabled(next);
+            }}
+            className={`p-1.5 rounded-lg border transition ${
+              sfxOn
+                ? 'bg-panel border-borderline text-emerald-300 hover:bg-slate-800'
+                : 'bg-slate-900 border-slate-700 text-slate-500'
+            }`}
+            title={lang === 'de' ? 'Sound-Effekte an/aus' : 'Toggle sound effects'}
+          >
+            {sfxOn ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+          </button>
+
+          <button
             onClick={onOpenRules}
             className="px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-gold/40 text-gold flex items-center gap-1 font-semibold"
           >
@@ -684,7 +818,44 @@ export const DuelArena: React.FC<Props> = ({
         </aside>
 
         {/* Center: Duel Field (100% viewport fit, zero scrolling!) */}
-        <main className="lg:col-span-6 duel-mat flex flex-col justify-between p-1.5 sm:p-2 overflow-hidden min-h-0 relative gap-1">
+        <main
+          className={`lg:col-span-6 duel-mat flex flex-col justify-between p-1.5 sm:p-2 overflow-hidden min-h-0 relative gap-1 ${
+            boardShake ? 'anim-impact' : ''
+          }`}
+        >
+          {/* Visual Kinetic Attack Slash & Event Callout Overlay (never blocks clicks!) */}
+          {fxBanner && (
+            <div className="pointer-events-none absolute inset-0 z-30 overflow-hidden">
+              {fxBanner.kind === 'attack' && (
+                <div
+                  key={`slash-${fxBanner.key}`}
+                  className="anim-slash absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[125%] h-3 bg-gradient-to-r from-transparent via-amber-400 to-rose-500 blur-[1px] shadow-[0_0_28px_rgba(244,63,94,0.95)]"
+                />
+              )}
+              <div
+                key={`pop-${fxBanner.key}`}
+                className={`anim-event-pop absolute top-1/2 left-1/2 flex items-center gap-2.5 px-4 py-2 rounded-2xl border-2 shadow-2xl max-w-[90%] ${
+                  fxBanner.kind === 'attack'
+                    ? 'bg-rose-950/92 border-rose-400 text-rose-100'
+                    : fxBanner.kind === 'summon'
+                      ? 'bg-amber-950/92 border-gold text-amber-100'
+                      : 'bg-cyan-950/92 border-cyanfx text-cyan-100'
+                }`}
+              >
+                {fxBanner.cardCode ? (
+                  <img
+                    src={cardArtUrl(fxBanner.cardCode, 'small')}
+                    alt=""
+                    className="w-9 h-13 rounded object-cover border border-white/30 shrink-0"
+                  />
+                ) : null}
+                <div className="text-xs sm:text-sm font-black tracking-tight leading-snug">
+                  {fxBanner.kind === 'attack' ? '⚔️ ' : fxBanner.kind === 'summon' ? '✨ ' : '⚡ '}
+                  {fxBanner.text}
+                </div>
+              </div>
+            </div>
+          )}
           {/* Direct On-Board Target Selection Bar (Master Duel style!) */}
           {fieldTargetMode && prompt ? (
             <div className="shrink-0 px-3 py-1.5 rounded-xl bg-amber-950/90 border border-gold text-xs flex flex-wrap items-center justify-between gap-2 shadow-lg z-30">
@@ -745,10 +916,26 @@ export const DuelArena: React.FC<Props> = ({
 
           {/* Opponent Header + Hand */}
           <div className="shrink-0 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 rounded-md bg-rose-950/80 border border-rose-500/50 font-mono font-black text-xs sm:text-sm text-rose-300">
+            <div className="relative flex items-center gap-2">
+              <span
+                className={`px-2 py-0.5 rounded-md border font-mono font-black text-xs sm:text-sm transition-colors ${
+                  lpDelta.p1 && lpDelta.p1 < 0
+                    ? 'bg-rose-600 border-rose-300 text-white shadow-[0_0_16px_rgba(244,63,94,0.9)]'
+                    : 'bg-rose-950/80 border-rose-500/50 text-rose-300'
+                }`}
+              >
                 BOT LP: {p1.lp}
               </span>
+              {lpDelta.p1 !== undefined && (
+                <span
+                  key={`d1-${lpDelta.key}`}
+                  className={`anim-damage pointer-events-none absolute left-2 top-6 font-mono font-black text-base drop-shadow-lg z-30 ${
+                    lpDelta.p1 < 0 ? 'text-rose-400' : 'text-emerald-400'
+                  }`}
+                >
+                  {lpDelta.p1 > 0 ? `+${lpDelta.p1}` : lpDelta.p1} LP
+                </span>
+              )}
               <span className="text-[10px] text-slate-400">
                 Deck {p1.deck_count} • Extra {p1.extra_count} • Hand {p1.hand.length}
               </span>
@@ -911,10 +1098,26 @@ export const DuelArena: React.FC<Props> = ({
           {/* Player Bar + Phase Action Buttons + Hand */}
           <div className="shrink-0 pt-1 border-t border-borderline/70 space-y-1">
             <div className="flex flex-wrap items-center justify-between gap-1.5">
-              <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded-md bg-cyan-950/80 border border-cyan-500/50 font-mono font-black text-xs sm:text-sm text-cyan-300">
+              <div className="relative flex items-center gap-2">
+                <span
+                  className={`px-2 py-0.5 rounded-md border font-mono font-black text-xs sm:text-sm transition-colors ${
+                    lpDelta.p0 && lpDelta.p0 < 0
+                      ? 'bg-rose-600 border-rose-300 text-white shadow-[0_0_16px_rgba(244,63,94,0.9)]'
+                      : 'bg-cyan-950/80 border-cyan-500/50 text-cyan-300'
+                  }`}
+                >
                   LP: {p0.lp}
                 </span>
+                {lpDelta.p0 !== undefined && (
+                  <span
+                    key={`d0-${lpDelta.key}`}
+                    className={`anim-damage pointer-events-none absolute left-2 -top-6 font-mono font-black text-base drop-shadow-lg z-30 ${
+                      lpDelta.p0 < 0 ? 'text-rose-400' : 'text-emerald-400'
+                    }`}
+                  >
+                    {lpDelta.p0 > 0 ? `+${lpDelta.p0}` : lpDelta.p0} LP
+                  </span>
+                )}
                 {extraDeckActions.length > 0 && (
                   <button
                     onClick={() =>

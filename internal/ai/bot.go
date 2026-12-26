@@ -22,13 +22,14 @@ const (
 
 // Bot makes tactical decisions for player 1 (or any player in bot-vs-bot tests).
 type Bot struct {
-	cat            *catalog.Catalog
-	diff           Difficulty
-	rng            *rand.Rand
-	turnActions    int
-	lastTurn       int
-	chainActivates int
-	retries        int
+	cat             *catalog.Catalog
+	diff            Difficulty
+	rng             *rand.Rand
+	turnActions     int
+	lastTurn        int
+	chainActivates  int
+	retries         int
+	lastAttackerATK int32
 }
 
 func New(cat *catalog.Catalog, diff string, seed uint64) *Bot {
@@ -311,8 +312,8 @@ func (b *Bot) endMainPhase(p *duel.Prompt, state *duel.BoardState) ([]byte, stri
 	if p.CanToBP {
 		_, myMaxATK, myAtks := b.myMonsters(state, p.Player)
 		_, enemyHasMonster, enemyLowest := b.strongestEnemyMonster(state, p.Player)
-		// Enter BP if we have an attacker that can attack directly or beat an enemy monster
-		if len(myAtks) > 0 && (!enemyHasMonster || myMaxATK >= enemyLowest || b.diff == DiffBeginner) {
+		// Enter BP only if we have an attacker that can attack directly or actually beat/tie an enemy monster
+		if len(myAtks) > 0 && (!enemyHasMonster || myMaxATK >= enemyLowest) {
 			return ocgcore.RespIdleCmd(6, 0),
 				"Der Bot wechselt in die Battle Phase.",
 				"Bot enters the Battle Phase."
@@ -359,11 +360,14 @@ func (b *Bot) decideBattle(p *duel.Prompt, state *duel.BoardState) ([]byte, stri
 		for _, cand := range list {
 			if cand.pc.DirectAtk || !enemyHasMonster {
 				if cand.atk > 0 {
+					b.lastAttackerATK = cand.atk
 					return ocgcore.RespBattleCmd(1, cand.pc.Index),
 						fmt.Sprintf("Der Bot greift mit %s direkt an!", cand.pc.NameDE),
 						fmt.Sprintf("Bot attacks directly with %s!", cand.pc.NameEN)
 				}
-			} else if cand.atk >= enemyLowest || (b.diff == DiffBeginner && cand.atk > 0) {
+			} else if cand.atk > enemyLowest || (cand.atk == enemyLowest && cand.atk > 0 && b.diff != DiffBeginner) {
+				// Never suicide a weaker monster into a stronger one (even on Beginner!)
+				b.lastAttackerATK = cand.atk
 				return ocgcore.RespBattleCmd(1, cand.pc.Index),
 					fmt.Sprintf("Der Bot greift mit %s an!", cand.pc.NameDE),
 					fmt.Sprintf("Bot attacks with %s!", cand.pc.NameEN)
@@ -448,14 +452,49 @@ func (b *Bot) decideSelectCard(p *duel.Prompt, state *duel.BoardState) ([]byte, 
 		need = len(p.Cards)
 	}
 
-	// Score cards: if opponent cards are among choices, target strongest enemy card;
-	// if only our cards (search/fusion/revive), pick strongest monster or Spell/Trap.
+	// Score cards: during Battle Phase attack-target selection, pick the strongest enemy monster
+	// that our attacker can ACTUALLY beat (<= lastAttackerATK) instead of suiciding into a bigger boss!
+	inBattleTarget := state != nil && state.PhaseName == "BP" && need == 1 && b.lastAttackerATK > 0 &&
+		len(p.Cards) > 0 && p.Cards[0].Controller != p.Player && p.Cards[0].Location == ocgcore.LocationMZone
+
 	type cand struct {
 		idx   uint32
 		score int32
 	}
 	cands := make([]cand, 0, len(p.Cards))
 	for _, c := range p.Cards {
+		if inBattleTarget {
+			defVal := b.liveATK(state, c.Controller, c.Sequence, c.Code)
+			isDefPos := false
+			if state != nil && int(c.Sequence) < len(state.Players[c.Controller].MZone) {
+				if m := state.Players[c.Controller].MZone[c.Sequence]; m != nil {
+					if m.Position&ocgcore.PosDefense != 0 {
+						isDefPos = true
+						if m.Position&ocgcore.PosFaceDown != 0 {
+							defVal = 1200
+						} else {
+							defVal = m.Defense
+						}
+					}
+				}
+			}
+			var s int32
+			if b.lastAttackerATK > defVal {
+				// Beatable! Prefer destroying higher-stat monsters (and ATK monsters for LP damage)
+				s = 20000 + defVal
+				if !isDefPos {
+					s += 2000
+				}
+			} else if b.lastAttackerATK == defVal && !isDefPos {
+				s = 5000 + defVal
+			} else {
+				// Unbeatable — strongly avoid, pick smallest possible damage if forced
+				s = -defVal
+			}
+			cands = append(cands, cand{idx: c.Index, score: s})
+			continue
+		}
+
 		s := b.cardATK(c.Code)
 		if c.Controller != p.Player {
 			// Favor targeting opponent's strongest on-field threats!
