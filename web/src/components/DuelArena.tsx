@@ -1936,8 +1936,10 @@ const CoachAdviceView: React.FC<{ text: string }> = ({ text }) => {
           );
         }
 
-        // Labeled callout: Plan:, Situation:, Alternative:, Tipp:/Tip:, Empfehlung:
-        const labelMatch = clean.match(/^\*{0,2}(Plan|Situation|Was passiert gerade\??|Empfehlung|Bester Zug|Best Move|Alternative|Tipp|Tip)\*{0,2}:?\s*(.*)$/i);
+        // Labeled callout: Plan:, Situation:, Alternative:, Tipp:/Tip:, Empfehlung: (strips both **Plan:** and **Plan**:)
+        const labelMatch = clean.match(
+          /^\*{0,2}(Plan|Situation|Was passiert gerade\??|Empfehlung|Bester Zug|Best Move|Alternative|Tipp|Tip)\*{0,2}:?\*{0,2}\s*(.*)$/i,
+        );
         if (labelMatch) {
           const tag = labelMatch[1].replace(/\?$/, '');
           const body = labelMatch[2].trim();

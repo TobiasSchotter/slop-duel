@@ -351,6 +351,62 @@ func (c *Coach) cardBrief(code uint32, lang string) string {
 	return fmt.Sprintf("%s: %s", name, desc)
 }
 
+// extractMentions pulls unique quoted card/archetype names („...“ or "...") from card text
+// so searchers like Toon Bookmark, Perfect Toon World, Wishes for Eyes of Blue, Branded Fusion, etc.
+// know EVERY legal search target in DEIN VERBLEIBENDES MAIN DECK across all 15,203 cards!
+func extractMentions(desc, selfName string) string {
+	var found []string
+	seen := map[string]bool{strings.ToLower(selfName): true}
+	add := func(s string) {
+		s = strings.TrimSpace(s)
+		if s == "" || len(s) > 42 {
+			return
+		}
+		low := strings.ToLower(s)
+		if seen[low] {
+			return
+		}
+		seen[low] = true
+		found = append(found, "„"+s+"“")
+	}
+	// German quotes „...“
+	rest := desc
+	for len(found) < 4 {
+		i := strings.Index(rest, "„")
+		if i < 0 {
+			break
+		}
+		rest = rest[i+len("„"):]
+		j := strings.Index(rest, "“")
+		if j < 0 {
+			break
+		}
+		add(rest[:j])
+		rest = rest[j+len("“"):]
+	}
+	// English quotes "..." fallback
+	if len(found) == 0 {
+		rest = desc
+		for len(found) < 4 {
+			i := strings.IndexByte(rest, '"')
+			if i < 0 {
+				break
+			}
+			rest = rest[i+1:]
+			j := strings.IndexByte(rest, '"')
+			if j < 0 {
+				break
+			}
+			add(rest[:j])
+			rest = rest[j+1:]
+		}
+	}
+	if len(found) == 0 {
+		return ""
+	}
+	return " | erwähnt: " + strings.Join(found, ", ")
+}
+
 func (c *Coach) cardShortTag(code uint32, lang string) string {
 	if c.cat == nil || code == 0 {
 		return ""
@@ -360,13 +416,16 @@ func (c *Coach) cardShortTag(code uint32, lang string) string {
 		return ""
 	}
 	name := m.NameDE
+	desc := m.DescDE
 	if lang == "en" || name == "" {
 		name = m.NameEN
+		desc = m.DescEN
 	}
 	arch := ""
 	if m.Archetype != "" {
 		arch = fmt.Sprintf(" [%s]", m.Archetype)
 	}
+	mentions := extractMentions(desc, name)
 	if m.Type&ocgcore.TypeMonster != 0 {
 		var sub []string
 		if a := attrNameDE(m.Attribute); a != "" {
@@ -375,7 +434,7 @@ func (c *Coach) cardShortTag(code uint32, lang string) string {
 		if m.Type&ocgcore.TypeTuner != 0 {
 			sub = append(sub, "Empfänger")
 		}
-		if m.Type&ocgcore.TypeToon != 0 {
+		if m.Type&ocgcore.TypeToon != 0 || strings.Contains(desc, "Toon-Monster behandelt") || strings.Contains(desc, "treated as a Toon monster") {
 			sub = append(sub, "Toon")
 		}
 		if m.Type&ocgcore.TypeRitual != 0 {
@@ -391,36 +450,36 @@ func (c *Coach) cardShortTag(code uint32, lang string) string {
 		if len(sub) > 0 {
 			subStr = ", " + strings.Join(sub, "/")
 		}
-		return fmt.Sprintf("%s%s (Monster, Lv %d%s, ATK %s/DEF %s)", name, arch, m.Level, subStr, fmtStat(m.ATK), fmtStat(m.DEF))
+		return fmt.Sprintf("%s%s (Monster, Lv %d%s, ATK %s/DEF %s%s)", name, arch, m.Level, subStr, fmtStat(m.ATK), fmtStat(m.DEF), mentions)
 	}
 	if m.Type&ocgcore.TypeField != 0 {
-		return fmt.Sprintf("%s%s (Feldzauber)", name, arch)
+		return fmt.Sprintf("%s%s (Feldzauber%s)", name, arch, mentions)
 	}
 	if m.Type&ocgcore.TypeQuickPlay != 0 {
-		return fmt.Sprintf("%s%s (Schnellzauber)", name, arch)
+		return fmt.Sprintf("%s%s (Schnellzauber%s)", name, arch, mentions)
 	}
 	if m.Type&ocgcore.TypeContinuous != 0 && m.Type&ocgcore.TypeSpell != 0 {
-		return fmt.Sprintf("%s%s (Permanenter Zauber)", name, arch)
+		return fmt.Sprintf("%s%s (Permanenter Zauber%s)", name, arch, mentions)
 	}
 	if m.Type&ocgcore.TypeEquip != 0 {
-		return fmt.Sprintf("%s%s (Ausrüstungszauber)", name, arch)
+		return fmt.Sprintf("%s%s (Ausrüstungszauber%s)", name, arch, mentions)
 	}
 	if m.Type&ocgcore.TypeRitual != 0 {
-		return fmt.Sprintf("%s%s (Ritualzauber)", name, arch)
+		return fmt.Sprintf("%s%s (Ritualzauber%s)", name, arch, mentions)
 	}
 	if m.Type&ocgcore.TypeSpell != 0 {
-		return fmt.Sprintf("%s%s (Normaler Zauber)", name, arch)
+		return fmt.Sprintf("%s%s (Normaler Zauber%s)", name, arch, mentions)
 	}
 	if m.Type&ocgcore.TypeCounter != 0 {
-		return fmt.Sprintf("%s%s (Konterfalle)", name, arch)
+		return fmt.Sprintf("%s%s (Konterfalle%s)", name, arch, mentions)
 	}
 	if m.Type&ocgcore.TypeContinuous != 0 && m.Type&ocgcore.TypeTrap != 0 {
-		return fmt.Sprintf("%s%s (Permanente Falle)", name, arch)
+		return fmt.Sprintf("%s%s (Permanente Falle%s)", name, arch, mentions)
 	}
 	if m.Type&ocgcore.TypeTrap != 0 {
-		return fmt.Sprintf("%s%s (Normale Falle)", name, arch)
+		return fmt.Sprintf("%s%s (Normale Falle%s)", name, arch, mentions)
 	}
-	return name + arch
+	return name + arch + mentions
 }
 
 func locLabel(loc, seq uint32) string {
