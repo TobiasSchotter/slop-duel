@@ -55,11 +55,34 @@
     linear-gradient(180deg, rgba(15, 23, 42, 0.95) 0%, rgba(8, 13, 26, 0.98) 100%);
 }
 
-/* Master-Duel centered cockpit geometry:
-   Playmat fills 100% of available vertical stage height at 1.15:1 ratio while
-   leaving guaranteed room on lg+ for anchored Left (LP) and Right (Phase) sidecars! */
+/* Master-Duel centered cockpit geometry (Container-Query responsive!):
+   Adapts to the ACTUAL remaining arena width after docked Coach / Pinned Details open,
+   so sidecars NEVER overlap or squish the playmat on small 13" MacBook Air screens! */
+.arena-shell {
+  container-type: inline-size;
+  container-name: arena;
+}
+
+.arena-sidecar {
+  display: none;
+}
+
+.arena-inline-hud {
+  display: flex;
+}
+
+@container arena (min-width: 860px) {
+  .arena-sidecar {
+    display: flex;
+  }
+  .arena-inline-hud {
+    display: none;
+  }
+}
+
 .playmat-stage {
   container-type: size;
+  container-name: stage;
 }
 
 .playmat-frame {
@@ -67,10 +90,10 @@
   height: min(100cqh, calc(100cqw / 1.15));
 }
 
-@media (min-width: 1024px) {
+@container stage (min-width: 840px) {
   .playmat-frame {
-    width: min(calc(100cqw - 404px), calc(100cqh * 1.15));
-    height: min(100cqh, calc((100cqw - 404px) / 1.15));
+    width: min(calc(100cqw - 388px), calc(100cqh * 1.15));
+    height: min(100cqh, calc((100cqw - 388px) / 1.15));
   }
 }
 

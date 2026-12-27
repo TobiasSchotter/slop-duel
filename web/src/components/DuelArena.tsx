@@ -110,6 +110,7 @@ export const DuelArena: React.FC<Props> = ({
   const [navMenuOpen, setNavMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const headerBarRef = useRef<HTMLDivElement | null>(null);
+  const hoverScrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!navMenuOpen && !settingsOpen) return;
@@ -119,19 +120,26 @@ export const DuelArena: React.FC<Props> = ({
         setSettingsOpen(false);
       }
     };
-    const onEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setNavMenuOpen(false);
-        setSettingsOpen(false);
-      }
-    };
     document.addEventListener('mousedown', onDocDown);
-    window.addEventListener('keydown', onEsc);
     return () => {
       document.removeEventListener('mousedown', onDocDown);
-      window.removeEventListener('keydown', onEsc);
     };
   }, [navMenuOpen, settingsOpen]);
+
+  // Pass-through two-finger trackpad / mouse-wheel scrolling into the hover Card Details preview
+  // so long cards can be scrolled effortlessly WITHOUT moving the mouse off the card or pinning!
+  useEffect(() => {
+    if (!inspectorHovered || inspectorPinned || !inspectCard) return;
+    const onWheel = (e: WheelEvent) => {
+      const el = hoverScrollRef.current;
+      if (!el || el.scrollHeight <= el.clientHeight) return;
+      if (Math.abs(e.deltaY) < Math.abs(e.deltaX)) return;
+      el.scrollTop += e.deltaY;
+      e.preventDefault();
+    };
+    window.addEventListener('wheel', onWheel, { passive: false });
+    return () => window.removeEventListener('wheel', onWheel);
+  }, [inspectorHovered, inspectorPinned, inspectCard]);
 
   const previewInspect = (
     code: number,
@@ -227,6 +235,12 @@ export const DuelArena: React.FC<Props> = ({
     }
 
     const logs = state.recent_logs || [];
+    // After Practice Undo, ocgcore replays from log ID 1 — reset our watermark so SFX & FX banners keep firing!
+    if (logs.length === 0) {
+      prevLogIdRef.current = 0;
+    } else if (logs[logs.length - 1].id < prevLogIdRef.current) {
+      prevLogIdRef.current = logs[logs.length - 1].id;
+    }
     const newLogs = logs.filter((l) => l.id > prevLogIdRef.current);
     if (newLogs.length > 0) {
       prevLogIdRef.current = newLogs[newLogs.length - 1].id;
@@ -316,6 +330,16 @@ export const DuelArena: React.FC<Props> = ({
 
       const k = e.key.toLowerCase();
 
+      // 0. Header popovers open: Esc closes them first without leaking into prompts
+      if (navMenuOpen || settingsOpen) {
+        if (k === 'escape') {
+          e.preventDefault();
+          setNavMenuOpen(false);
+          setSettingsOpen(false);
+        }
+        return;
+      }
+
       // 1. Card Action Menu open (1..9 picks action, Enter picks 1st action, Esc closes)
       if (actionMenu) {
         if (k === 'escape' || k === 'n') {
@@ -350,7 +374,7 @@ export const DuelArena: React.FC<Props> = ({
         return;
       }
 
-      // 3. Direct on-board targeting mode: Enter confirms, Esc cancels/undoes
+      // 3. Direct on-board targeting mode: Enter confirms, Esc cancels (never silently triggers Undo!)
       if (fieldTargetMode && prompt) {
         const minReq = prompt.min ?? 1;
         const fieldTotal =
@@ -371,9 +395,6 @@ export const DuelArena: React.FC<Props> = ({
           if (prompt.cancelable) {
             onAction({ cancel: true });
             setFieldSelected([]);
-          } else if (state.can_undo) {
-            setFieldSelected([]);
-            onUndo();
           }
           return;
         }
@@ -443,6 +464,8 @@ export const DuelArena: React.FC<Props> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [
     shortcutsDisabled,
+    navMenuOpen,
+    settingsOpen,
     actionMenu,
     pileModal,
     fieldTargetMode,
@@ -794,8 +817,6 @@ export const DuelArena: React.FC<Props> = ({
     }
     return s;
   }, [state.chain]);
-
-  const desktopInspectorVisible = Boolean(inspectCard && (inspectorHovered || inspectorPinned));
 
   const renderSlot = (
     cv: CardView | null,
@@ -1445,11 +1466,58 @@ export const DuelArena: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Master-Duel Style Full-Viewport Battlefield + Floating Left Details & Right Coach/Log Modules */}
-      <div className="flex-1 min-h-0 relative flex flex-col overflow-hidden">
-        {/* Main Full-Width Duel Field */}
+      {/* Master-Duel 3-Column Docked Desktop Layout:
+          - Pinned Card Details docks cleanly on the Left (flex sibling = ZERO board overlap!)
+          - Center arena reflows smoothly with container queries
+          - KI-Coach / Log docks cleanly on the Right (flex sibling = ZERO board overlap!)
+          - Transient Hover Preview floats compactly on the opposite side with 0ms close + trackpad scroll pass-through! */}
+      <div className="flex-1 min-h-0 relative flex flex-row overflow-hidden">
+        {/* Docked Left Pinned Card Details (Desktop only when explicitly pinned via Right-Click / I / Click) */}
+        {inspectorPinned && (
+          <aside className="hidden lg:flex shrink-0 w-[290px] xl:w-[320px] border-r border-borderline bg-panel flex-col overflow-hidden z-20">
+            <div className="px-3 py-2 border-b border-borderline bg-abyss/90 flex items-center justify-between gap-2 shrink-0">
+              <span className="text-[11px] font-extrabold text-gold uppercase tracking-wider flex items-center gap-1.5">
+                <Info className="w-3.5 h-3.5" />
+                {t('cardInspector', lang)}
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setInspectorPinned(false)}
+                  className="px-2 py-0.5 rounded-md border bg-gold/20 border-gold text-gold text-[10px] font-bold flex items-center gap-1"
+                  title={lang === 'de' ? 'Pin lösen (I)' : 'Unpin (I)'}
+                >
+                  <PinOff className="w-3 h-3" />
+                  {lang === 'de' ? 'Angepinnt' : 'Pinned'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setInspectorPinned(false);
+                    setInspectorHovered(false);
+                  }}
+                  aria-label={lang === 'de' ? 'Schließen' : 'Close'}
+                  className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-slate-800"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 min-h-0 overflow-hidden">
+              <CardInspector
+                cardId={inspectCard?.code || null}
+                liveCard={inspectCard?.live}
+                lang={lang}
+                beginnerHelp={beginnerHelp}
+                onOpenRules={onOpenRules}
+              />
+            </div>
+          </aside>
+        )}
+
+        {/* Main Center Duel Field (reflows cleanly when docked panels open!) */}
         <main
-          className={`flex-1 min-h-0 w-full duel-mat flex flex-col justify-between px-2 sm:px-3 py-1 sm:py-1.5 overflow-hidden relative gap-1 ${
+          className={`arena-shell flex-1 min-w-0 min-h-0 duel-mat flex flex-col justify-between px-2 sm:px-3 py-1 sm:py-1.5 overflow-hidden relative gap-1 ${
             boardShake ? 'anim-impact' : ''
           }`}
         >
@@ -1561,9 +1629,9 @@ export const DuelArena: React.FC<Props> = ({
             </div>
           ) : null}
 
-          {/* Opponent Hand Fan (Sleek Master-Duel Top Strip — LP lives on Left Sidecar on Desktop, inline on Mobile) */}
-          <div className="shrink-0 w-full flex items-center justify-between lg:justify-center gap-2 px-1">
-            <div className="lg:hidden relative flex items-center gap-1.5">
+          {/* Opponent Hand Fan (Sleek Master-Duel Top Strip — LP lives on Left Sidecar when wide, inline when narrow!) */}
+          <div className="shrink-0 w-full flex items-center justify-between gap-2 px-1">
+            <div className="arena-inline-hud relative items-center gap-1.5">
               <span
                 className={`px-2 py-0.5 rounded-md border font-mono font-black text-xs transition-colors ${
                   lpDelta.p1 && lpDelta.p1 < 0
@@ -1577,7 +1645,7 @@ export const DuelArena: React.FC<Props> = ({
                 D:{p1.deck_count} E:{p1.extra_count}
               </span>
             </div>
-            <div className="flex items-center justify-center gap-1 sm:gap-1.5 h-[32px] sm:h-[38px]">
+            <div className="flex-1 flex items-center justify-center gap-1 sm:gap-1.5 h-[32px] sm:h-[38px]">
               {p1.hand.map((c, idx) => (
                 <div
                   key={idx}
@@ -1610,8 +1678,8 @@ export const DuelArena: React.FC<Props> = ({
           {/* Cohesive Centered Tabletop Cockpit: [Left LP Sidecar] — 16px — [Framed 7×5 Playmat] — 16px — [Right Phase Sidecar] */}
           <div className="flex-1 min-h-0 w-full playmat-stage flex items-center justify-center">
             <div className="h-full max-w-full flex items-center justify-center gap-3 xl:gap-4">
-              {/* Desktop Left Sidecar (anchored right beside the playmat — zero dead space!) */}
-              <div className="hidden lg:flex shrink-0 w-[184px] xl:w-[192px] h-full py-1 flex-col justify-between items-stretch z-10">
+              {/* Desktop Left Sidecar (anchored right beside the playmat — folds gracefully if narrow!) */}
+              <div className="arena-sidecar shrink-0 w-[180px] xl:w-[190px] h-full py-1 flex-col justify-between items-stretch z-10">
                 {/* Top: Opponent LP Card + Health Bar + Opponent Active Lingering Effects */}
                 <div className="space-y-1.5">
                   <div className="relative rounded-xl bg-abyss/90 border border-rose-500/45 px-3 py-2 shadow-lg backdrop-blur-sm">
@@ -1895,8 +1963,8 @@ export const DuelArena: React.FC<Props> = ({
             </div>
             </div>
 
-              {/* Desktop Right Sidecar (anchored right beside the playmat — zero dead space!) */}
-              <div className="hidden lg:flex shrink-0 w-[172px] xl:w-[180px] h-full py-1 flex-col justify-center items-stretch gap-2.5 z-10">
+              {/* Desktop Right Sidecar (anchored right beside the playmat — folds gracefully if narrow!) */}
+              <div className="arena-sidecar shrink-0 w-[170px] xl:w-[178px] h-full py-1 flex-col justify-center items-stretch gap-2.5 z-10">
                 <div className="flex flex-col items-stretch gap-2 w-full">
                   <div className="px-2.5 py-1.5 rounded-xl bg-abyss/80 border border-borderline/70 text-center">
                     <div className="text-[9px] font-bold uppercase tracking-widest text-slate-400">
@@ -1990,8 +2058,8 @@ export const DuelArena: React.FC<Props> = ({
             </div>
           )}
 
-          {/* Mobile-only Player LP + Phase Action Bar (hidden on Desktop where Left/Right Wings hold them!) */}
-          <div className="lg:hidden shrink-0 w-full flex flex-wrap items-center justify-between gap-1.5 pt-0.5 border-t border-borderline/60">
+          {/* Inline Player LP + Phase Action Bar (shown on mobile OR when both docked panels narrow the arena!) */}
+          <div className="arena-inline-hud shrink-0 w-full flex-wrap items-center justify-between gap-1.5 pt-0.5 border-t border-borderline/60">
             <div className="flex items-center gap-1.5">
               <span
                 className={`px-2 py-0.5 rounded-md border font-mono font-black text-xs ${
@@ -2135,7 +2203,7 @@ export const DuelArena: React.FC<Props> = ({
               prompt={prompt}
               state={state}
               lang={lang}
-              shortcutsDisabled={shortcutsDisabled}
+              shortcutsDisabled={shortcutsDisabled || Boolean(actionMenu || pileModal || navMenuOpen || settingsOpen)}
               inspectorOpen={inspectorPinned}
               rightDrawerOpen={rightDrawerOpen}
               onInspect={(code) => {
@@ -2147,70 +2215,36 @@ export const DuelArena: React.FC<Props> = ({
               onUndo={onUndo}
             />
           )}
+          {/* Compact Auto-Height Hover Card Preview:
+              - pointer-events-none (NEVER steals clicks!), 0ms instant close, auto-flips opposite side!
+              - Compact layout fits ~95% of cards without scrolling; for long cards, trackpad/mouse-wheel scrolls directly while hovering! */}
+          {!inspectorPinned && inspectorHovered && inspectCard && (
+            <aside
+              className={`hidden lg:flex absolute top-3 max-h-[82%] w-[285px] xl:w-[310px] z-40 flex-col rounded-2xl bg-panel/96 backdrop-blur-md border border-cyan-400/50 shadow-[0_16px_45px_rgba(0,0,0,0.75)] overflow-hidden pointer-events-none ${
+                hoverSide === 'right' ? 'right-3' : 'left-3'
+              }`}
+            >
+              <div className="min-h-0 flex-1 overflow-hidden">
+                <CardInspector
+                  cardId={inspectCard.code}
+                  liveCard={inspectCard.live}
+                  lang={lang}
+                  beginnerHelp={beginnerHelp}
+                  compact
+                  scrollRef={hoverScrollRef}
+                />
+              </div>
+              <div className="px-2.5 py-1 border-t border-borderline/70 bg-abyss/90 flex items-center justify-between text-[10px] text-slate-400 shrink-0">
+                <span>{lang === 'de' ? 'Scrollen: Trackpad / Rad' : 'Scroll: Trackpad / Wheel'}</span>
+                <span>{lang === 'de' ? 'Rechtsklick: Pinnen' : 'Right-click: Pin'}</span>
+              </div>
+            </aside>
+          )}
         </main>
 
-        {/* Smart Floating Card Details HUD:
-            - Hover mode (!pinned): pointer-events-none (NEVER steals clicks!), 0ms instant close, auto-flips to OPPOSITE side of hovered card!
-            - Pinned mode (pinned via Right-Click / Click / 'I' / Details button): interactive on the left with Pin/Close buttons! */}
-        {desktopInspectorVisible && (
-          <aside
-            className={`hidden lg:flex absolute top-2.5 bottom-2.5 w-[300px] xl:w-[336px] z-40 flex-col rounded-2xl bg-panel/95 backdrop-blur-md border shadow-[0_18px_55px_rgba(0,0,0,0.75)] overflow-hidden ${
-              inspectorPinned
-                ? 'left-2.5 pointer-events-auto border-gold/60'
-                : hoverSide === 'right'
-                  ? 'right-2.5 pointer-events-none border-cyan-400/50'
-                  : 'left-2.5 pointer-events-none border-cyan-400/50'
-            }`}
-          >
-            <div className="px-3 py-2 border-b border-borderline bg-abyss/90 flex items-center justify-between gap-2 shrink-0">
-              <span className="text-[11px] font-extrabold text-gold uppercase tracking-wider flex items-center gap-1.5">
-                <Info className="w-3.5 h-3.5" />
-                {t('cardInspector', lang)}
-              </span>
-              {inspectorPinned ? (
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setInspectorPinned(false)}
-                    className="px-2 py-0.5 rounded-md border bg-gold/20 border-gold text-gold text-[10px] font-bold flex items-center gap-1"
-                    title={lang === 'de' ? 'Pin lösen (I)' : 'Unpin (I)'}
-                  >
-                    <PinOff className="w-3 h-3" />
-                    {lang === 'de' ? 'Angepinnt' : 'Pinned'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setInspectorPinned(false);
-                      setInspectorHovered(false);
-                    }}
-                    aria-label={lang === 'de' ? 'Schließen' : 'Close'}
-                    className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-slate-800"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ) : (
-                <span className="text-[10px] text-slate-400 font-medium">
-                  {lang === 'de' ? 'Rechtsklick zum Pinnen' : 'Right-click to pin'}
-                </span>
-              )}
-            </div>
-            <div className="flex-1 min-h-0 overflow-hidden">
-              <CardInspector
-                cardId={inspectCard?.code || null}
-                liveCard={inspectCard?.live}
-                lang={lang}
-                beginnerHelp={beginnerHelp}
-                onOpenRules={onOpenRules}
-              />
-            </div>
-          </aside>
-        )}
-
-        {/* Floating Right KI-Coach & Duel Log Popup Module (Desktop z-40!) */}
+        {/* Docked Right KI-Coach & Duel Log Module (flex sibling = ZERO overlap with playmat or phase buttons!) */}
         {rightDrawerOpen && (
-        <aside className="hidden lg:flex absolute right-2.5 top-2.5 bottom-2.5 w-[340px] xl:w-[360px] z-40 flex-col rounded-2xl bg-panel/95 backdrop-blur-md border border-cyan-500/45 shadow-[0_18px_55px_rgba(0,0,0,0.75)] overflow-hidden">
+        <aside className="hidden lg:flex shrink-0 w-[320px] xl:w-[360px] border-l border-borderline bg-panel flex-col overflow-hidden z-20">
           <div className="px-2 py-1.5 border-b border-borderline flex items-center gap-1 shrink-0 bg-abyss/90">
             <button
               onClick={() => setRightTab('coach')}

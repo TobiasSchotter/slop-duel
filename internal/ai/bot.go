@@ -61,6 +61,16 @@ func (b *Bot) ClearRetry() {
 	b.retries = 0
 }
 
+// Reset restores the bot's per-duel RNG and counters cleanly after Practice Undo.
+func (b *Bot) Reset(seed uint64) {
+	b.rng = rand.New(rand.NewSource(int64(seed ^ 0x517cc1b727220a95)))
+	b.turnActions = 0
+	b.lastTurn = 0
+	b.chainActivates = 0
+	b.retries = 0
+	b.lastAttackerATK = 0
+}
+
 // Decide computes a guaranteed-valid ocgcore binary response plus a bilingual explanation.
 func (b *Bot) Decide(p *duel.Prompt, state *duel.BoardState) (resp []byte, noteDE string, noteEN string) {
 	if state != nil && state.Turn != b.lastTurn {

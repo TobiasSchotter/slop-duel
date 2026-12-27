@@ -17,6 +17,7 @@ type BotDecider interface {
 	SetDifficulty(diff string)
 	NotifyRetry()
 	ClearRetry()
+	Reset(seed uint64)
 }
 
 // Config configures a duel session.
@@ -546,10 +547,6 @@ func (s *Session) pumpInternalLocked(autoPass bool) bool {
 			s.consumeEventLocked(m)
 		}
 
-		if gotRetry && s.bot != nil {
-			s.bot.NotifyRetry()
-		}
-
 		if status == ocgcore.StatusEnd {
 			if s.winner == nil {
 				w := 2
@@ -639,6 +636,7 @@ func (s *Session) StepBot() (BoardState, bool) {
 	retried := s.pumpLocked()
 	if retried {
 		// Restore prompt & drop rejected step so bot retries cleanly on next step without softlocking!
+		s.bot.NotifyRetry()
 		s.prompt = prevPrompt
 		s.history = s.history[:prevHistLen]
 		return s.snapshotLocked(), true
@@ -695,13 +693,17 @@ func (s *Session) SubmitPlayerAction(player uint8, req ActionRequest) (BoardStat
 	prevCpLen := len(s.humanCheckpoints)
 
 	if !s.cfg.PvP {
-		// Only checkpoint top-level player decisions ("idle", "battle", "chain")!
-		// That way, if you accidentally activate a card and get stuck in a non-cancelable
-		// sub-prompt (like "select option" or "discard cost"), Undo cleanly rewinds back
-		// to right BEFORE you activated that card instead of trapping you mid-effect!
+		// Only checkpoint top-level player decisions ("idle", "battle", or starting a new chain).
+		// Never checkpoint passing a chain (req.Cancel) or responding mid-chain (len(s.chain) > 0),
+		// otherwise Undo after an opponent Counter Trap (e.g. Solemn Judgment) would rewind to
+		// AFTER the opponent already paid LP cost instead of before the player's actual move!
 		switch s.prompt.Kind {
-		case "idle", "battle", "chain":
+		case "idle", "battle":
 			s.humanCheckpoints = append(s.humanCheckpoints, len(s.history))
+		case "chain":
+			if !req.Cancel && len(s.chain) == 0 {
+				s.humanCheckpoints = append(s.humanCheckpoints, len(s.history))
+			}
 		}
 	}
 	s.history = append(s.history, recordedStep{player: player, resp: append([]byte(nil), resp...)})
@@ -729,6 +731,9 @@ func (s *Session) Undo() (BoardState, error) {
 	if s.cfg.PvP {
 		return s.snapshotForLocked(0), fmt.Errorf("Rückgängig ist im PvP deaktiviert")
 	}
+	if s.winner != nil {
+		return s.snapshotLocked(), fmt.Errorf("duel already ended")
+	}
 
 	if len(s.humanCheckpoints) == 0 {
 		return s.snapshotLocked(), fmt.Errorf("nothing to undo")
@@ -741,6 +746,9 @@ func (s *Session) Undo() (BoardState, error) {
 
 	if err := s.initDuel(); err != nil {
 		return s.snapshotLocked(), err
+	}
+	if s.bot != nil {
+		s.bot.Reset(s.cfg.Seed ^ uint64(targetLen)*0x9e3779b97f4a7c15)
 	}
 	s.pumpReplayLocked()
 
@@ -776,6 +784,14 @@ func (s *Session) Restore(steps []ResumeStep, checkpoints []int) BoardState {
 		s.prompt = nil
 		s.duel.SetResponse(resp)
 		s.pumpReplayLocked()
+	}
+	// Never leave a restored duel stranded on a hidden empty MSG_SELECT_CHAIN timing window.
+	if s.winner == nil && s.prompt != nil && s.prompt.Kind == "chain" && len(s.prompt.Activates) == 0 {
+		resp := ocgcore.RespInt32(-1)
+		s.history = append(s.history, recordedStep{player: s.prompt.Player, resp: resp})
+		s.prompt = nil
+		s.duel.SetResponse(resp)
+		s.pumpLocked()
 	}
 
 	return s.snapshotLocked()
@@ -1499,7 +1515,7 @@ func (s *Session) snapshotForLocked(viewer uint8) BoardState {
 		Winner:             winnerCopy,
 		WinReasonDE:        winDE,
 		WinReasonEN:        winEN,
-		CanUndo:            !s.cfg.PvP && len(s.humanCheckpoints) > 0,
+		CanUndo:            !s.cfg.PvP && s.winner == nil && len(s.humanCheckpoints) > 0,
 		Difficulty:         s.cfg.Difficulty,
 		Speed:              s.speed,
 		Paused:             s.paused,

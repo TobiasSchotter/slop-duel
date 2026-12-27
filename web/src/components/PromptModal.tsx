@@ -320,15 +320,13 @@ export const PromptModal: React.FC<Props> = ({
         return;
       }
 
-      // Cancel / Decline / Pass: Escape or N (NEVER confirms unselect finish!)
+      // Cancel / Decline / Pass: Escape or N (NEVER silently triggers Undo — use the explicit Undo button or Z!)
       if (k === 'escape' || k === 'n') {
         e.preventDefault();
         if (prompt.kind === 'yesno' || prompt.kind === 'effectyn') {
           onSubmit({ yes: false });
         } else if (prompt.cancelable) {
           onSubmit({ cancel: true });
-        } else if (state.can_undo) {
-          onUndo();
         }
         return;
       }
@@ -589,7 +587,7 @@ export const PromptModal: React.FC<Props> = ({
               >
                 <X className="w-3.5 h-3.5" /> {t('cancel', lang)}
               </button>
-            ) : state.can_undo ? (
+            ) : !isYesNoKind && state.can_undo ? (
               <button
                 onClick={onUndo}
                 className="px-2.5 py-1 rounded-lg bg-amber-950/80 hover:bg-amber-900 border border-gold/60 text-xs text-gold font-semibold flex items-center gap-1"

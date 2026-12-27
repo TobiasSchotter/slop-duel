@@ -11,10 +11,20 @@ interface Props {
   liveCard?: CardView | null;
   lang: Lang;
   beginnerHelp: boolean;
+  compact?: boolean;
+  scrollRef?: React.RefObject<HTMLDivElement>;
   onOpenRules?: () => void;
 }
 
-export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginnerHelp, onOpenRules }) => {
+export const CardInspector: React.FC<Props> = ({
+  cardId,
+  liveCard,
+  lang,
+  beginnerHelp,
+  compact = false,
+  scrollRef,
+  onOpenRules,
+}) => {
   const [meta, setMeta] = useState<CardMeta | null>(null);
   const [activeTerm, setActiveTerm] = useState<GlossaryTerm | null>(null);
   const [zoomOpen, setZoomOpen] = useState(false);
@@ -51,6 +61,9 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
     setZoomOpen(false);
     setAiTldr('');
     setAiLoading(false);
+    if (scrollRef?.current) {
+      scrollRef.current.scrollTop = 0;
+    }
     if (!cardId) {
       setMeta(null);
       return;
@@ -61,7 +74,7 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
     return () => {
       alive = false;
     };
-  }, [cardId]);
+  }, [cardId, scrollRef]);
 
   useEffect(() => {
     if (!zoomOpen) return;
@@ -164,26 +177,33 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
     );
 
   return (
-    <div className="flex flex-col h-full overflow-y-auto p-3 gap-3 text-sm">
+    <div
+      ref={scrollRef}
+      className={`flex flex-col h-full overflow-y-auto ${compact ? 'p-2.5 gap-2 text-xs' : 'p-3 gap-3 text-sm'}`}
+    >
       {liveCard?.disabled && (
-        <div className="rounded-xl bg-rose-950/80 border border-rose-500/80 px-3 py-2 text-xs text-rose-100 space-y-0.5 shadow">
+        <div className="rounded-xl bg-rose-950/80 border border-rose-500/80 px-2.5 py-1.5 text-xs text-rose-100 space-y-0.5 shadow">
           <div className="font-black text-rose-300 flex items-center gap-1.5">
             <span>🚫</span>
             <span>{lang === 'de' ? 'Effekte annulliert!' : 'Effects Negated!'}</span>
           </div>
-          <p className="text-[11px] text-rose-200/90 leading-snug">
-            {lang === 'de'
-              ? 'Die Effekte dieser Karte sind aktuell deaktiviert. Wenn du sie auf dem Feld aktivierst, löst sie ohne Wirkung auf (Kosten werden trotzdem gezahlt).'
-              : 'This card’s effects are currently negated. Activating its on-field effect will resolve without effect (costs are still paid).'}
-          </p>
+          {!compact && (
+            <p className="text-[11px] text-rose-200/90 leading-snug">
+              {lang === 'de'
+                ? 'Die Effekte dieser Karte sind aktuell deaktiviert. Wenn du sie auf dem Feld aktivierst, löst sie ohne Wirkung auf (Kosten werden trotzdem gezahlt).'
+                : 'This card’s effects are currently negated. Activating its on-field effect will resolve without effect (costs are still paid).'}
+            </p>
+          )}
         </div>
       )}
       {/* Compact side-by-side card preview (small cached art = instant paint; full scan in zoom lightbox!) */}
-      <div className="flex gap-3 items-start">
+      <div className={`flex items-start ${compact ? 'gap-2.5' : 'gap-3'}`}>
         <button
           type="button"
-          onClick={() => setZoomOpen(true)}
-          className="group relative w-28 sm:w-32 shrink-0 rounded-lg overflow-hidden border border-borderline hover:border-gold shadow-lg bg-slate-900 transition"
+          onClick={() => !compact && setZoomOpen(true)}
+          className={`group relative shrink-0 rounded-lg overflow-hidden border border-borderline shadow-lg bg-slate-900 transition ${
+            compact ? 'w-14' : 'w-28 sm:w-32 hover:border-gold'
+          }`}
           title={lang === 'de' ? 'Klicken zum Vergrößern (3D-Holo-Ansicht)' : 'Click to zoom (3D Holo view)'}
         >
           <img
@@ -194,14 +214,16 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
             decoding="async"
           />
           {foilOn && <span className={`foil-overlay ${rarity.foilClass}`} />}
-          <span className="opacity-0 group-hover:opacity-100 absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-obsidian/85 text-[9px] text-gold font-bold transition z-10">
-            Zoom
-          </span>
+          {!compact && (
+            <span className="opacity-0 group-hover:opacity-100 absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-obsidian/85 text-[9px] text-gold font-bold transition z-10">
+              Zoom
+            </span>
+          )}
         </button>
 
         <div className="min-w-0 flex-1 space-y-1">
-          <div className="font-bold text-base text-gold leading-tight break-words">{name}</div>
-          {subName && <div className="text-[11px] text-slate-400 truncate">{subName}</div>}
+          <div className={`font-bold text-gold leading-tight break-words ${compact ? 'text-sm' : 'text-base'}`}>{name}</div>
+          {!compact && subName && <div className="text-[11px] text-slate-400 truncate">{subName}</div>}
           <div className="flex flex-wrap items-center gap-1">
             <span className="inline-block text-[11px] px-2 py-0.5 rounded bg-slate-800/90 border border-borderline text-cyanfx">
               {cardTypeLabel(meta.type, lang)}
@@ -268,7 +290,8 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
         </div>
       </div>
 
-      {/* Text Mode Switcher: Kurz (Stichpunkte) | Original + 1-Click KI-TL;DR */}
+      {/* Text Mode Switcher: Kurz (Stichpunkte) | Original + 1-Click KI-TL;DR (hidden in compact hover preview) */}
+      {!compact && (
       <div className="flex items-center justify-between gap-1.5">
         <div className="inline-flex rounded-lg bg-obsidian border border-borderline p-0.5 text-[11px] font-bold">
           <button
@@ -301,6 +324,7 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
           {lang === 'de' ? 'KI-Kurz' : 'AI TL;DR'}
         </button>
       </div>
+      )}
 
       {/* Optional On-Demand AI TL;DR Box */}
       {aiTldr && (
@@ -327,11 +351,15 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
 
       {/* Effect Text: Structured Bullet Points OR Full Verbatim Official Text */}
       {textMode === 'short' && bullets.length > 0 ? (
-        <div className="rounded-xl bg-abyss/90 border border-borderline p-2.5 space-y-2 text-[12px] leading-snug">
+        <div
+          className={`rounded-xl bg-abyss/90 border border-borderline leading-snug ${
+            compact ? 'p-1.5 space-y-1.5 text-[11px]' : 'p-2.5 space-y-2 text-[12px]'
+          }`}
+        >
           {bullets.map((b, idx) => (
             <div
               key={idx}
-              className={`rounded-lg p-2 border ${
+              className={`rounded-lg border ${compact ? 'p-1.5' : 'p-2'} ${
                 b.tag === 'material'
                   ? 'bg-purple-950/35 border-purple-500/40'
                   : b.tag === 'pendulum'

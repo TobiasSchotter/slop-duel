@@ -775,19 +775,23 @@ func (s *Server) handleDuelWS(w http.ResponseWriter, r *http.Request) {
 
 	var sess *duel.Session
 	var botCancel chan struct{}
+	var botWG sync.WaitGroup
 
 	stopBotLoop := func() {
 		if botCancel != nil {
 			close(botCancel)
 			botCancel = nil
 		}
+		botWG.Wait()
 	}
 
 	startBotLoop := func(current *duel.Session) {
 		stopBotLoop()
 		ch := make(chan struct{})
 		botCancel = ch
+		botWG.Add(1)
 		go func() {
+			defer botWG.Done()
 			for {
 				if current == nil || !current.NeedsBotStep() {
 					return
@@ -807,9 +811,19 @@ func (s *Server) handleDuelWS(w http.ResponseWriter, r *http.Request) {
 					return
 				case <-time.After(delay):
 				}
+				select {
+				case <-ch:
+					return
+				default:
+				}
 				st, acted := current.StepBot()
 				if !acted {
 					return
+				}
+				select {
+				case <-ch:
+					return
+				default:
 				}
 				sendState(st)
 				if st.Winner != nil {

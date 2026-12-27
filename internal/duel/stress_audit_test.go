@@ -642,6 +642,11 @@ func newSpyBot(cat *catalog.Catalog, diff string, seed uint64, rep *auditReport,
 
 func (s *spyBot) SetDifficulty(diff string) { s.inner.SetDifficulty(diff) }
 
+func (s *spyBot) Reset(seed uint64) {
+	s.consecRetries = 0
+	s.inner.Reset(seed)
+}
+
 func (s *spyBot) ClearRetry() {
 	s.consecRetries = 0
 	s.inner.ClearRetry()
