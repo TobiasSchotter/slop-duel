@@ -59,6 +59,7 @@ export interface CardView {
   location: number;
   controller: number;
   hidden?: boolean;
+  disabled?: boolean;
 }
 
 export interface PlayerBoard {

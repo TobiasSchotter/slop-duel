@@ -106,6 +106,10 @@ const (
 	QueryBoardFlags uint32 = QueryCode | QueryPosition | QueryType | QueryLevel | QueryRank |
 		QueryAttribute | QueryAttack | QueryDefense | QueryBaseAttack | QueryBaseDefense |
 		QueryOverlayCard | QueryCounters | QueryStatus | QueryIsPublic | QueryLScale | QueryRScale | QueryLink
+
+	// Card status bits from third_party/ocgcore/ocgapi_constants.h
+	CardStatusDisabled  uint32 = 0x1
+	CardStatusForbidden uint32 = 0x4000000
 )
 
 const (

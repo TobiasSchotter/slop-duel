@@ -1,17 +1,22 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Ban,
   BookOpen,
   Bot,
   Check,
   Clock,
   Crosshair,
   Flag,
+  Info,
   Layers,
   Loader2,
   Music,
   Pause,
+  Pin,
+  PinOff,
   Play,
   RotateCcw,
+  ScrollText,
   Send,
   SkipForward,
   Sparkles,
@@ -90,9 +95,39 @@ export const DuelArena: React.FC<Props> = ({
     : 'Bot';
   const allowCoach = !isPvP || Boolean(pvpRoom?.allow_coach);
   const [inspectCard, setInspectCard] = useState<{ code: number; live?: CardView } | null>(null);
+  const [inspectorHovered, setInspectorHovered] = useState(false);
+  const [inspectorPinned, setInspectorPinned] = useState(false);
+  const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
+  const hoverHideTimerRef = useRef<number | null>(null);
+
+  const cancelHideInspector = () => {
+    if (hoverHideTimerRef.current !== null) {
+      window.clearTimeout(hoverHideTimerRef.current);
+      hoverHideTimerRef.current = null;
+    }
+  };
+
+  const previewInspect = (code: number, live?: CardView) => {
+    if (!code) return;
+    cancelHideInspector();
+    setInspectCard({ code, live });
+    setInspectorHovered(true);
+  };
+
+  const scheduleHideInspector = () => {
+    cancelHideInspector();
+    hoverHideTimerRef.current = window.setTimeout(() => {
+      setInspectorHovered(false);
+      hoverHideTimerRef.current = null;
+    }, 320);
+  };
+
+  useEffect(() => () => cancelHideInspector(), []);
+
   const [actionMenu, setActionMenu] = useState<{
     title: string;
     code: number;
+    disabled?: boolean;
     grid?: boolean;
     allCards?: CardView[];
     actions: CardActionOpt[];
@@ -118,11 +153,11 @@ export const DuelArena: React.FC<Props> = ({
   const [musicOn, setMusicOn] = useState(() => duelAudio.isMusicEnabled());
   const [foilOn, setFoilOn] = useState(() => isFoilEnabled());
 
-  // Visual FX state (floating LP deltas, attack slash, summon/effect callout, board impact)
+  // Visual FX state (floating LP deltas, attack slash, summon/effect/negate callout, board impact)
   const [lpDelta, setLpDelta] = useState<{ p0?: number; p1?: number; key: number }>({ key: 0 });
   const [fxBanner, setFxBanner] = useState<{
     key: number;
-    kind: 'attack' | 'summon' | 'chain';
+    kind: 'attack' | 'summon' | 'chain' | 'negate';
     text: string;
     cardCode?: number;
   } | null>(null);
@@ -157,12 +192,21 @@ export const DuelArena: React.FC<Props> = ({
     const newLogs = logs.filter((l) => l.id > prevLogIdRef.current);
     if (newLogs.length > 0) {
       prevLogIdRef.current = newLogs[newLogs.length - 1].id;
+      const negateEv = [...newLogs].reverse().find((l) => l.kind === 'negate');
       const attackEv = [...newLogs].reverse().find((l) => l.kind === 'attack');
       const summonEv = [...newLogs].reverse().find((l) => l.kind === 'summon');
       const chainEv = [...newLogs].reverse().find((l) => l.kind === 'chain');
       const drawEv = newLogs.find((l) => l.kind === 'move');
 
-      if (attackEv) {
+      if (negateEv) {
+        duelAudio.playDamage();
+        setFxBanner({
+          key: negateEv.id,
+          kind: 'negate',
+          text: lang === 'de' ? negateEv.text_de : negateEv.text_en,
+          cardCode: negateEv.card_code,
+        });
+      } else if (attackEv) {
         duelAudio.playAttack();
         setFxBanner({
           key: attackEv.id,
@@ -336,13 +380,24 @@ export const DuelArena: React.FC<Props> = ({
       } else if (k === 'r') {
         e.preventDefault();
         onOpenRules();
-      } else if (k === 'c' && !coachLoading && allowCoach) {
+      } else if (k === 'i') {
         e.preventDefault();
-        triggerCoachRef.current(
-          lang === 'de'
-            ? 'Was ist mein bester nächster Zug? Sag mir genau, welche Karte und welchen Button ich klicken soll.'
-            : 'What is my best next move? Tell me the exact card and button to click.',
-        );
+        setInspectorPinned((v) => !v);
+      } else if (k === 'l') {
+        e.preventDefault();
+        setRightTab('log');
+        setRightDrawerOpen((v) => (rightTab === 'log' ? !v : true));
+      } else if (k === 'c' && allowCoach) {
+        e.preventDefault();
+        setRightTab('coach');
+        setRightDrawerOpen(true);
+        if (!coachLoading) {
+          triggerCoachRef.current(
+            lang === 'de'
+              ? 'Was ist mein bester nächster Zug? Sag mir genau, welche Karte und welchen Button ich klicken soll.'
+              : 'What is my best next move? Tell me the exact card and button to click.',
+          );
+        }
       }
     };
 
@@ -359,6 +414,9 @@ export const DuelArena: React.FC<Props> = ({
     state.paused,
     state.turn_player,
     coachLoading,
+    allowCoach,
+    rightTab,
+    isPvP,
     lang,
     onAction,
     onUndo,
@@ -571,12 +629,19 @@ export const DuelArena: React.FC<Props> = ({
       setActionMenu({
         title: (lang === 'de' ? cv.name_de : cv.name_en) || 'Card',
         code: cv.code,
+        disabled: Boolean(cv.disabled),
         actions: acts,
       });
-    } else if (!cv.hidden && cv.code && typeof window !== 'undefined' && window.innerWidth < 1024) {
-      // On mobile/tablet, tapping any non-playable card (e.g. opponent monster or face-up spell)
-      // immediately opens the clean bottom-sheet Card Inspector!
-      setMobilePanel('inspector');
+    } else if (!cv.hidden && cv.code) {
+      if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+        // On mobile/tablet, tapping any non-playable card opens the bottom-sheet Card Inspector!
+        setMobilePanel('inspector');
+      } else {
+        // On desktop, clicking a non-playable card pins the floating Left Card Details HUD!
+        cancelHideInspector();
+        setInspectCard({ code: cv.code, live: cv });
+        setInspectorPinned(true);
+      }
     }
   };
 
@@ -585,6 +650,7 @@ export const DuelArena: React.FC<Props> = ({
     const label =
       q || (lang === 'de' ? 'Was soll ich jetzt tun?' : 'What should I do right now?');
     setRightTab('coach');
+    setRightDrawerOpen(true);
     setCoachPendingQ(label);
     setCoachLoading(true);
     const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -644,6 +710,16 @@ export const DuelArena: React.FC<Props> = ({
   };
   const phases = ['DP', 'SP', 'MP1', 'BP', 'MP2', 'EP'];
 
+  const activeChainKeys = useMemo(() => {
+    const s = new Set<string>();
+    for (const cl of state.chain || []) {
+      s.add(`${cl.controller}:${cl.location}:${cl.sequence}`);
+    }
+    return s;
+  }, [state.chain]);
+
+  const desktopInspectorVisible = Boolean(inspectCard && (inspectorHovered || inspectorPinned));
+
   const renderSlot = (
     cv: CardView | null,
     label: string,
@@ -652,7 +728,7 @@ export const DuelArena: React.FC<Props> = ({
   ) => {
     if (!cv) {
       return (
-        <div className="h-full max-h-full aspect-[59/86] max-w-full mx-auto rounded-md border border-borderline/60 bg-slate-900/35 flex items-center justify-center text-[9px] text-slate-600 select-none">
+        <div className="h-full max-h-full aspect-[59/86] max-w-full mx-auto rounded-lg border border-borderline/65 bg-slate-900/40 shadow-inner flex items-center justify-center text-[10px] font-semibold text-slate-600 select-none">
           {label}
         </div>
       );
@@ -661,40 +737,51 @@ export const DuelArena: React.FC<Props> = ({
     const playable = !fieldTargetMode && (actionsByKey.get(key)?.length || 0) > 0;
     const targetCard = fieldTargetMode ? targetByKey.get(key) : undefined;
     const isTargeted = targetCard !== undefined && fieldSelected.includes(targetCard.index);
+    const isChaining = activeChainKeys.has(key);
     const isDef = isMonster && (cv.position & POS.DEFENSE) !== 0;
     const isFaceDown = cv.hidden || (cv.position & POS.FACEDOWN) !== 0;
+    const isDisabled = Boolean(cv.disabled && !isFaceDown);
 
     return (
       <button
-        onMouseEnter={() => !cv.hidden && cv.code && setInspectCard({ code: cv.code, live: cv })}
+        onMouseEnter={() => !cv.hidden && cv.code && previewInspect(cv.code, cv)}
+        onMouseLeave={scheduleHideInspector}
         onClick={() => handleCardClick(cv)}
-        className={`relative h-full max-h-full aspect-[59/86] max-w-full mx-auto rounded-md transition flex items-center justify-center ${
+        className={`relative h-full max-h-full aspect-[59/86] max-w-full mx-auto rounded-lg transition flex items-center justify-center ${
           isTargeted
-            ? 'ring-2 ring-emerald-400 shadow-[0_0_18px_rgba(52,211,153,0.85)] z-20 scale-105'
-            : targetCard
-              ? isOpp
-                ? 'ring-2 ring-rose-500 shadow-[0_0_18px_rgba(244,63,94,0.85)] z-10 animate-pulse'
-                : 'ring-2 ring-cyan-400 shadow-[0_0_16px_rgba(56,189,248,0.8)] z-10 animate-pulse'
-              : playable && beginnerHelp
-                ? 'playable-glow z-10'
-                : fieldTargetMode
-                  ? 'opacity-45'
-                  : ''
+            ? 'ring-2 ring-emerald-400 shadow-[0_0_20px_rgba(52,211,153,0.9)] z-20 scale-105'
+            : isChaining
+              ? 'ring-2 ring-gold shadow-[0_0_24px_rgba(251,191,36,0.95)] z-20'
+              : targetCard
+                ? isOpp
+                  ? 'ring-2 ring-rose-500 shadow-[0_0_20px_rgba(244,63,94,0.9)] z-10 animate-pulse'
+                  : 'ring-2 ring-cyan-400 shadow-[0_0_18px_rgba(56,189,248,0.85)] z-10 animate-pulse'
+                : isDisabled
+                  ? 'ring-2 ring-rose-500/80 shadow-[0_0_14px_rgba(244,63,94,0.45)] z-10'
+                  : playable && beginnerHelp
+                    ? 'playable-glow z-10'
+                    : fieldTargetMode
+                      ? 'opacity-45'
+                      : ''
         }`}
       >
         <div
-          className={`w-full h-full rounded-md overflow-hidden border transition relative ${
+          className={`w-full h-full rounded-lg overflow-hidden border transition relative ${
             isTargeted
               ? 'border-emerald-400'
-              : targetCard
-                ? isOpp
-                  ? 'border-rose-400'
-                  : 'border-cyanfx'
-                : playable
-                  ? 'border-cyanfx'
-                  : isOpp
-                    ? 'border-rose-900/70'
-                    : 'border-slate-600/80'
+              : isChaining
+                ? 'border-gold'
+                : targetCard
+                  ? isOpp
+                    ? 'border-rose-400'
+                    : 'border-cyanfx'
+                  : isDisabled
+                    ? 'border-rose-500'
+                    : playable
+                      ? 'border-cyanfx'
+                      : isOpp
+                        ? 'border-rose-900/70'
+                        : 'border-slate-600/80'
           } ${isDef ? 'rotate-90 scale-[0.72]' : ''} bg-slate-900`}
         >
           {isFaceDown ? (
@@ -718,13 +805,33 @@ export const DuelArena: React.FC<Props> = ({
             )
           ) : (
             <>
-              <img src={cardArtUrl(cv.code, 'small')} alt="" className="w-full h-full object-cover" />
-              {foilOn && cv.code > 0 && (
+              <img
+                src={cardArtUrl(cv.code, 'small')}
+                alt=""
+                className={`w-full h-full object-cover ${isDisabled ? 'brightness-75 saturate-50' : ''}`}
+              />
+              {foilOn && cv.code > 0 && !isDisabled && (
                 <span className={`foil-overlay foil-mini ${getCardRarity(cv.code, cv.type || 0).foilClass}`} />
+              )}
+              {isDisabled && (
+                <div
+                  className="absolute inset-0 bg-rose-950/45 flex flex-col items-center justify-center pointer-events-none"
+                  title={lang === 'de' ? 'Effekte annulliert!' : 'Effects negated!'}
+                >
+                  <Ban className="w-6 h-6 sm:w-7 sm:h-7 text-rose-400 drop-shadow-[0_0_8px_rgba(244,63,94,0.95)] stroke-[2.5]" />
+                </div>
               )}
             </>
           )}
         </div>
+        {isDisabled && (
+          <span
+            className="absolute -top-1.5 left-1/2 -translate-x-1/2 px-1 py-0.2 rounded bg-rose-600 border border-rose-300 text-white text-[7px] sm:text-[8px] font-black tracking-wide whitespace-nowrap shadow z-20 pointer-events-none"
+            title={lang === 'de' ? 'Effekte dieser Karte sind annulliert' : 'This card’s effects are negated'}
+          >
+            {lang === 'de' ? 'ANNULLIERT' : 'NEGATED'}
+          </span>
+        )}
         {isTargeted && (
           <span className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-emerald-500 text-obsidian flex items-center justify-center shadow">
             <Check className="w-3.5 h-3.5 stroke-[3]" />
@@ -1012,26 +1119,76 @@ export const DuelArena: React.FC<Props> = ({
             <span className="hidden sm:inline">{t('navRules', lang)}</span>
           </button>
 
+          {/* Unified Desktop + Mobile Panel Toggles (Details / Coach / Log) */}
           <button
-            onClick={() => setMobilePanel(mobilePanel === 'inspector' ? 'none' : 'inspector')}
-            className={`lg:hidden px-2 py-1 rounded-lg border ${
-              mobilePanel === 'inspector'
+            type="button"
+            onClick={() => {
+              if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                setMobilePanel(mobilePanel === 'inspector' ? 'none' : 'inspector');
+              } else {
+                setInspectorPinned((v) => !v);
+              }
+            }}
+            className={`px-2 py-1 rounded-lg border flex items-center gap-1 font-semibold transition ${
+              inspectorPinned || mobilePanel === 'inspector'
                 ? 'bg-cyan-500/20 border-cyanfx text-cyan-200'
-                : 'bg-panel border-borderline text-cyanfx'
+                : 'bg-panel border-borderline text-cyanfx hover:bg-slate-800'
             }`}
+            title={lang === 'de' ? 'Kartendetails anpinnen/schließen (I)' : 'Pin/close Card Details (I)'}
           >
-            Info
+            <Info className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{lang === 'de' ? 'Details' : 'Info'}</span>
           </button>
 
+          {allowCoach && (
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                  setRightTab('coach');
+                  setMobilePanel(mobilePanel === 'log' && rightTab === 'coach' ? 'none' : 'log');
+                } else {
+                  setRightTab('coach');
+                  setRightDrawerOpen((v) => (rightTab === 'coach' ? !v : true));
+                }
+              }}
+              className={`px-2 py-1 rounded-lg border flex items-center gap-1 font-semibold transition ${
+                (rightDrawerOpen && rightTab === 'coach') || (mobilePanel === 'log' && rightTab === 'coach')
+                  ? 'bg-cyan-500/25 border-cyanfx text-cyan-100 shadow-glow'
+                  : 'bg-panel border-borderline text-gold hover:bg-slate-800'
+              }`}
+              title={lang === 'de' ? 'KI-Coach öffnen/schließen (C)' : 'Open/close AI Coach (C)'}
+            >
+              {coachLoading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-gold" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5 text-gold" />
+              )}
+              <span>Coach</span>
+            </button>
+          )}
+
           <button
-            onClick={() => setMobilePanel(mobilePanel === 'log' ? 'none' : 'log')}
-            className={`lg:hidden px-2 py-1 rounded-lg border ${
-              mobilePanel === 'log'
+            type="button"
+            onClick={() => {
+              if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                setRightTab('log');
+                setMobilePanel(mobilePanel === 'log' && rightTab === 'log' ? 'none' : 'log');
+              } else {
+                setRightTab('log');
+                setRightDrawerOpen((v) => (rightTab === 'log' ? !v : true));
+              }
+            }}
+            className={`px-2 py-1 rounded-lg border flex items-center gap-1 font-semibold transition ${
+              (rightDrawerOpen && rightTab === 'log') || (mobilePanel === 'log' && rightTab === 'log')
                 ? 'bg-amber-500/20 border-gold text-gold'
-                : 'bg-panel border-borderline text-gold'
+                : 'bg-panel border-borderline text-slate-300 hover:bg-slate-800'
             }`}
+            title={lang === 'de' ? 'Duell-Protokoll öffnen/schließen (L)' : 'Open/close Duel Log (L)'}
           >
-            {allowCoach ? 'Coach' : 'Log'}
+            <ScrollText className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">Log</span>
+            <span className="text-[10px] font-mono text-slate-400">({(state.recent_logs || []).length})</span>
           </button>
 
           <button
@@ -1052,27 +1209,11 @@ export const DuelArena: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Main 3-Column Arena */}
-      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 overflow-hidden">
-        {/* Left: Card Inspector */}
-        <aside className="hidden lg:flex lg:col-span-3 flex-col bg-panel/70 border-r border-borderline overflow-hidden min-h-0">
-          <div className="px-3 py-1.5 border-b border-borderline text-xs font-bold text-slate-400 uppercase tracking-wider shrink-0">
-            {t('cardInspector', lang)}
-          </div>
-          <div className="flex-1 min-h-0 overflow-hidden">
-            <CardInspector
-              cardId={inspectCard?.code || null}
-              liveCard={inspectCard?.live}
-              lang={lang}
-              beginnerHelp={beginnerHelp}
-              onOpenRules={onOpenRules}
-            />
-          </div>
-        </aside>
-
-        {/* Center: Duel Field (100% viewport fit, zero scrolling!) */}
+      {/* Master-Duel Style Full-Viewport Battlefield + Floating Left Details & Right Coach/Log Modules */}
+      <div className="flex-1 min-h-0 relative flex flex-col overflow-hidden">
+        {/* Main Full-Width Duel Field */}
         <main
-          className={`lg:col-span-6 duel-mat flex flex-col justify-between p-1.5 sm:p-2 overflow-hidden min-h-0 relative gap-1 ${
+          className={`flex-1 min-h-0 w-full duel-mat flex flex-col justify-between px-2 sm:px-4 py-1.5 sm:py-2 overflow-hidden relative gap-1.5 ${
             boardShake ? 'anim-impact' : ''
           }`}
         >
@@ -1088,11 +1229,13 @@ export const DuelArena: React.FC<Props> = ({
               <div
                 key={`pop-${fxBanner.key}`}
                 className={`anim-event-pop absolute top-1/2 left-1/2 flex items-center gap-2.5 px-4 py-2 rounded-2xl border-2 shadow-2xl max-w-[90%] ${
-                  fxBanner.kind === 'attack'
-                    ? 'bg-rose-950/92 border-rose-400 text-rose-100'
-                    : fxBanner.kind === 'summon'
-                      ? 'bg-amber-950/92 border-gold text-amber-100'
-                      : 'bg-cyan-950/92 border-cyanfx text-cyan-100'
+                  fxBanner.kind === 'negate'
+                    ? 'bg-rose-950/95 border-rose-400 text-rose-100 shadow-[0_0_30px_rgba(244,63,94,0.85)]'
+                    : fxBanner.kind === 'attack'
+                      ? 'bg-rose-950/92 border-rose-400 text-rose-100'
+                      : fxBanner.kind === 'summon'
+                        ? 'bg-amber-950/92 border-gold text-amber-100'
+                        : 'bg-cyan-950/92 border-cyanfx text-cyan-100'
                 }`}
               >
                 {fxBanner.cardCode ? (
@@ -1103,7 +1246,13 @@ export const DuelArena: React.FC<Props> = ({
                   />
                 ) : null}
                 <div className="text-xs sm:text-sm font-black tracking-tight leading-snug">
-                  {fxBanner.kind === 'attack' ? '⚔️ ' : fxBanner.kind === 'summon' ? '✨ ' : '⚡ '}
+                  {fxBanner.kind === 'negate'
+                    ? '🚫 '
+                    : fxBanner.kind === 'attack'
+                      ? '⚔️ '
+                      : fxBanner.kind === 'summon'
+                        ? '✨ '
+                        : '⚡ '}
                   {fxBanner.text}
                 </div>
               </div>
@@ -1176,14 +1325,14 @@ export const DuelArena: React.FC<Props> = ({
             </div>
           ) : null}
 
-          {/* Opponent Header + Hand */}
-          <div className="shrink-0 flex items-center justify-between gap-2">
+          {/* Opponent Header + Larger Hand Fan */}
+          <div className="shrink-0 max-w-5xl w-full mx-auto flex items-center justify-between gap-2">
             <div className="relative flex items-center gap-2">
               <span
-                className={`px-2 py-0.5 rounded-md border font-mono font-black text-xs sm:text-sm transition-colors ${
+                className={`px-2.5 py-0.5 rounded-lg border font-mono font-black text-xs sm:text-base transition-colors shadow ${
                   lpDelta.p1 && lpDelta.p1 < 0
                     ? 'bg-rose-600 border-rose-300 text-white shadow-[0_0_16px_rgba(244,63,94,0.9)]'
-                    : 'bg-rose-950/80 border-rose-500/50 text-rose-300'
+                    : 'bg-rose-950/85 border-rose-500/55 text-rose-300'
                 }`}
               >
                 {isPvP ? opponentLabel.toUpperCase() : 'BOT'} LP: {p1.lp}
@@ -1191,23 +1340,27 @@ export const DuelArena: React.FC<Props> = ({
               {lpDelta.p1 !== undefined && (
                 <span
                   key={`d1-${lpDelta.key}`}
-                  className={`anim-damage pointer-events-none absolute left-2 top-6 font-mono font-black text-base drop-shadow-lg z-30 ${
+                  className={`anim-damage pointer-events-none absolute left-2 top-7 font-mono font-black text-lg drop-shadow-lg z-30 ${
                     lpDelta.p1 < 0 ? 'text-rose-400' : 'text-emerald-400'
                   }`}
                 >
                   {lpDelta.p1 > 0 ? `+${lpDelta.p1}` : lpDelta.p1} LP
                 </span>
               )}
-              <span className="text-[10px] text-slate-400">
+              <span className="text-[11px] sm:text-xs text-slate-400 font-medium">
                 Deck {p1.deck_count} • Extra {p1.extra_count} • Hand {p1.hand.length}
               </span>
             </div>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1 sm:gap-1.5">
               {p1.hand.map((c, idx) => (
                 <div
                   key={idx}
-                  onClick={() => !c.hidden && c.code && setInspectCard({ code: c.code, live: c })}
-                  className="w-5 h-7 rounded bg-gradient-to-br from-rose-950 to-slate-900 border border-rose-700/60 overflow-hidden"
+                  onMouseEnter={() => !c.hidden && c.code && previewInspect(c.code, c)}
+                  onMouseLeave={scheduleHideInspector}
+                  onClick={() => !c.hidden && c.code && handleCardClick(c)}
+                  className={`w-7 h-10 sm:w-9 sm:h-13 xl:w-11 xl:h-16 rounded-md bg-gradient-to-br from-rose-950 via-stone-900 to-slate-950 border border-rose-700/70 shadow-md overflow-hidden transition-transform ${
+                    !c.hidden && c.code > 0 ? 'cursor-pointer hover:scale-110 hover:border-gold' : ''
+                  }`}
                 >
                   {!c.hidden && c.code > 0 && (
                     <img src={cardArtUrl(c.code, 'small')} alt="" className="w-full h-full object-cover" />
@@ -1217,8 +1370,8 @@ export const DuelArena: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* 5-Row Master Rule 5 Board Grid — scales dynamically to fit 100% viewport height! */}
-          <div className="flex-1 min-h-0 grid grid-rows-5 gap-1 max-w-2xl w-full mx-auto">
+          {/* 5-Row Master Rule 5 Board Grid — Expanded Master-Duel Centerpiece! */}
+          <div className="flex-1 min-h-0 grid grid-rows-5 gap-1.5 sm:gap-2 max-w-4xl xl:max-w-5xl w-full mx-auto">
             {/* Row 1: Opponent Spell/Trap + Piles */}
             <div className="grid grid-cols-7 gap-1 min-h-0 h-full items-center">
               <PileBox
@@ -1354,35 +1507,41 @@ export const DuelArena: React.FC<Props> = ({
 
           {/* Chain Stack Visual Overlay */}
           {state.chain && state.chain.length > 0 && (
-            <div className="shrink-0 flex flex-wrap justify-center gap-1">
+            <div className="shrink-0 flex flex-wrap justify-center gap-1.5">
               {state.chain.map((cl) => (
                 <div
                   key={cl.link_no}
-                  onClick={() => setInspectCard({ code: cl.code })}
-                  className={`cursor-pointer flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] ${
+                  onMouseEnter={() => previewInspect(cl.code)}
+                  onMouseLeave={scheduleHideInspector}
+                  onClick={() => {
+                    previewInspect(cl.code);
+                    if (typeof window !== 'undefined' && window.innerWidth >= 1024) setInspectorPinned(true);
+                    else setMobilePanel('inspector');
+                  }}
+                  className={`cursor-pointer flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg border text-[11px] font-semibold shadow ${
                     cl.resolving
                       ? 'bg-amber-500/25 border-gold text-gold'
                       : cl.negated
-                        ? 'bg-rose-950/60 border-rose-500 text-rose-300 line-through'
-                        : 'bg-cyan-950/70 border-cyanfx text-cyan-200'
+                        ? 'bg-rose-950/75 border-rose-500 text-rose-300 line-through'
+                        : 'bg-cyan-950/80 border-cyanfx text-cyan-200'
                   }`}
                 >
                   <span className="font-black">CL{cl.link_no}</span>
-                  <span className="truncate max-w-[120px]">{lang === 'de' ? cl.name_de : cl.name_en}</span>
+                  <span className="truncate max-w-[160px]">{lang === 'de' ? cl.name_de : cl.name_en}</span>
                 </div>
               ))}
             </div>
           )}
 
-          {/* Player Bar + Phase Action Buttons + Hand */}
-          <div className="shrink-0 pt-1 border-t border-borderline/70 space-y-1">
+          {/* Player Bar + Phase Action Buttons + Larger Hand */}
+          <div className="shrink-0 max-w-5xl w-full mx-auto pt-1 border-t border-borderline/70 space-y-1">
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <div className="relative flex items-center gap-2">
                 <span
-                  className={`px-2 py-0.5 rounded-md border font-mono font-black text-xs sm:text-sm transition-colors ${
+                  className={`px-2.5 py-0.5 rounded-lg border font-mono font-black text-xs sm:text-base transition-colors shadow ${
                     lpDelta.p0 && lpDelta.p0 < 0
                       ? 'bg-rose-600 border-rose-300 text-white shadow-[0_0_16px_rgba(244,63,94,0.9)]'
-                      : 'bg-cyan-950/80 border-cyan-500/50 text-cyan-300'
+                      : 'bg-cyan-950/85 border-cyan-500/55 text-cyan-300'
                   }`}
                 >
                   LP: {p0.lp}
@@ -1464,9 +1623,9 @@ export const DuelArena: React.FC<Props> = ({
               </div>
             </div>
 
-            {/* Player Hand Fan — w-max mx-auto prevents left-edge clipping on 7+ card hands & pt-3 prevents badge clipping! */}
-            <div className="overflow-x-auto pt-3 pb-0.5">
-              <div className="flex items-end gap-2 w-max mx-auto px-2 h-[88px] sm:h-[100px]">
+            {/* Player Hand Fan — Generous Master-Duel sized cards with smooth lift & hover inspect! */}
+            <div className="overflow-x-auto pt-4 pb-0.5">
+              <div className="flex items-end gap-2 sm:gap-2.5 w-max mx-auto px-3 h-[108px] sm:h-[128px] xl:h-[146px]">
               {p0.hand.map((c) => {
                 const key = `${c.controller}:${c.location}:${c.sequence}`;
                 const acts = !fieldTargetMode ? actionsByKey.get(key) || [] : [];
@@ -1487,31 +1646,32 @@ export const DuelArena: React.FC<Props> = ({
                 return (
                   <button
                     key={`${c.sequence}-${c.code}`}
-                    onMouseEnter={() => setInspectCard({ code: c.code, live: c })}
+                    onMouseEnter={() => previewInspect(c.code, c)}
+                    onMouseLeave={scheduleHideInspector}
                     onClick={() => handleCardClick(c)}
-                    className={`relative shrink-0 h-[84px] sm:h-[96px] aspect-[59/86] rounded-md border-2 transition-transform hover:-translate-y-2 ${
+                    className={`relative shrink-0 h-[102px] sm:h-[122px] xl:h-[140px] aspect-[59/86] rounded-lg border-2 transition-transform duration-150 hover:-translate-y-3 hover:scale-105 hover:z-20 ${
                       proactive && beginnerHelp
-                        ? 'border-cyanfx playable-glow -translate-y-1'
+                        ? 'border-cyanfx playable-glow -translate-y-1.5'
                         : proactive
                           ? 'border-amber-400'
                           : onlySet
                             ? 'border-amber-600/70 border-dashed'
-                            : 'border-slate-700 opacity-85'
+                            : 'border-slate-700 opacity-90'
                     }`}
                   >
                     <img
                       src={cardArtUrl(c.code, 'small')}
                       alt=""
-                      className="w-full h-full object-cover rounded-[4px]"
+                      className="w-full h-full object-cover rounded-[5px]"
                     />
                     {foilOn && c.code > 0 && (
                       <span
-                        className={`foil-overlay foil-mini rounded-[4px] ${getCardRarity(c.code, c.type || 0).foilClass}`}
+                        className={`foil-overlay foil-mini rounded-[5px] ${getCardRarity(c.code, c.type || 0).foilClass}`}
                       />
                     )}
                     {beginnerHelp && badgeText && (
                       <span
-                        className={`absolute -top-2 left-1/2 -translate-x-1/2 px-1.5 py-0.2 rounded text-[8px] font-black tracking-wide whitespace-nowrap shadow ${
+                        className={`absolute -top-2.5 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded text-[9px] font-black tracking-wide whitespace-nowrap shadow ${
                           proactive
                             ? 'bg-cyan-400 text-obsidian'
                             : 'bg-slate-800 border border-amber-500/60 text-amber-300'
@@ -1540,29 +1700,109 @@ export const DuelArena: React.FC<Props> = ({
                   Keys: <kbd className="text-slate-300">Enter</kbd>/<kbd className="text-slate-300">Esc</kbd> •{' '}
                   <kbd className="text-slate-300">1–9</kbd> • <kbd className="text-slate-300">B</kbd> BP •{' '}
                   <kbd className="text-slate-300">E</kbd> {lang === 'de' ? 'Ende' : 'End'} •{' '}
-                  <kbd className="text-slate-300">Z</kbd> Undo • <kbd className="text-slate-300">C</kbd> Coach
+                  <kbd className="text-slate-300">I</kbd> Info • <kbd className="text-slate-300">C</kbd> Coach •{' '}
+                  <kbd className="text-slate-300">L</kbd> Log
                 </span>
               </div>
             )}
           </div>
 
-          {/* Interactive Engine Prompt Modal scoped over the center board so Card Inspector & Duel Log stay crisp & readable! */}
+          {/* Interactive Engine Prompt Modal — automatically offsets away from Floating Left Details & Right Coach so ZERO overlap! */}
           {prompt && (
             <PromptModal
               prompt={prompt}
               state={state}
               lang={lang}
               shortcutsDisabled={shortcutsDisabled}
-              onInspect={(code) => setInspectCard({ code })}
+              inspectorOpen={desktopInspectorVisible}
+              rightDrawerOpen={rightDrawerOpen}
+              onInspect={(code) => previewInspect(code)}
+              onHoverEnd={scheduleHideInspector}
               onSubmit={onAction}
               onUndo={onUndo}
             />
           )}
+
+          {/* Floating Bottom-Right Quick Coach Pill (Desktop when right module is closed) */}
+          {!rightDrawerOpen && allowCoach && (
+            <button
+              type="button"
+              onClick={() => {
+                setRightTab('coach');
+                setRightDrawerOpen(true);
+              }}
+              className="hidden lg:flex items-center gap-2 fixed lg:absolute right-3 bottom-3 z-20 px-3.5 py-2 rounded-full bg-gradient-to-r from-cyan-950/95 to-abyss/95 hover:from-cyan-900 hover:to-panel border border-cyan-400/60 text-xs font-extrabold text-cyan-100 shadow-2xl backdrop-blur-md transition hover:scale-105"
+              title={lang === 'de' ? 'KI-Coach öffnen (C)' : 'Open AI Coach (C)'}
+            >
+              {coachLoading ? (
+                <Loader2 className="w-4 h-4 animate-spin text-gold" />
+              ) : (
+                <Sparkles className="w-4 h-4 text-gold" />
+              )}
+              <span>{lang === 'de' ? 'KI-Coach' : 'AI Coach'}</span>
+              <kbd className="px-1.5 py-0.2 rounded bg-obsidian/80 border border-borderline text-[10px] font-mono text-slate-300">
+                C
+              </kbd>
+            </button>
+          )}
         </main>
 
-        {/* Right: Tabbed KI-Coach Assistant & Duel Log */}
-        <aside className="hidden lg:flex lg:col-span-3 flex-col bg-panel/70 border-l border-borderline overflow-hidden min-h-0">
-          <div className="px-2 py-1.5 border-b border-borderline flex items-center gap-1 shrink-0 bg-abyss/60">
+        {/* Floating Master-Duel Left Card Details HUD (Desktop hover-popup + pinnable, z-40!) */}
+        {desktopInspectorVisible && (
+          <aside
+            onMouseEnter={cancelHideInspector}
+            onMouseLeave={scheduleHideInspector}
+            className="hidden lg:flex absolute left-2.5 top-2.5 bottom-2.5 w-[315px] xl:w-[350px] z-40 flex-col rounded-2xl bg-panel/95 backdrop-blur-md border border-gold/45 shadow-[0_18px_55px_rgba(0,0,0,0.75)] overflow-hidden"
+          >
+            <div className="px-3 py-2 border-b border-borderline bg-abyss/90 flex items-center justify-between gap-2 shrink-0">
+              <span className="text-[11px] font-extrabold text-gold uppercase tracking-wider flex items-center gap-1.5">
+                <Info className="w-3.5 h-3.5" />
+                {t('cardInspector', lang)}
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setInspectorPinned((v) => !v)}
+                  className={`px-2 py-0.5 rounded-md border text-[10px] font-bold flex items-center gap-1 transition ${
+                    inspectorPinned
+                      ? 'bg-gold/20 border-gold text-gold'
+                      : 'bg-panel border-borderline text-slate-400 hover:text-white'
+                  }`}
+                  title={lang === 'de' ? 'Fenster anpinnen (I)' : 'Pin panel (I)'}
+                >
+                  {inspectorPinned ? <PinOff className="w-3 h-3" /> : <Pin className="w-3 h-3" />}
+                  {inspectorPinned ? (lang === 'de' ? 'Angepinnt' : 'Pinned') : 'Pin'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    cancelHideInspector();
+                    setInspectorPinned(false);
+                    setInspectorHovered(false);
+                  }}
+                  aria-label={lang === 'de' ? 'Schließen' : 'Close'}
+                  className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-slate-800"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 min-h-0 overflow-hidden">
+              <CardInspector
+                cardId={inspectCard?.code || null}
+                liveCard={inspectCard?.live}
+                lang={lang}
+                beginnerHelp={beginnerHelp}
+                onOpenRules={onOpenRules}
+              />
+            </div>
+          </aside>
+        )}
+
+        {/* Floating Right KI-Coach & Duel Log Popup Module (Desktop z-40!) */}
+        {rightDrawerOpen && (
+        <aside className="hidden lg:flex absolute right-2.5 top-2.5 bottom-2.5 w-[355px] xl:w-[395px] z-40 flex-col rounded-2xl bg-panel/95 backdrop-blur-md border border-cyan-500/45 shadow-[0_18px_55px_rgba(0,0,0,0.75)] overflow-hidden">
+          <div className="px-2 py-1.5 border-b border-borderline flex items-center gap-1 shrink-0 bg-abyss/90">
             <button
               onClick={() => setRightTab('coach')}
               className={`flex-1 py-1 px-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition ${
@@ -1582,6 +1822,14 @@ export const DuelArena: React.FC<Props> = ({
               }`}
             >
               {t('duelLog', lang)} ({(state.recent_logs || []).length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setRightDrawerOpen(false)}
+              aria-label={lang === 'de' ? 'Schließen' : 'Close'}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 shrink-0"
+            >
+              <X className="w-4 h-4" />
             </button>
           </div>
 
@@ -1756,15 +2004,24 @@ export const DuelArena: React.FC<Props> = ({
               {(state.recent_logs || []).slice().reverse().map((l) => (
                 <div
                   key={l.id}
-                  onClick={() => l.card_code && setInspectCard({ code: l.card_code })}
+                  onMouseEnter={() => l.card_code && previewInspect(l.card_code)}
+                  onMouseLeave={scheduleHideInspector}
+                  onClick={() => {
+                    if (l.card_code) {
+                      previewInspect(l.card_code);
+                      setInspectorPinned(true);
+                    }
+                  }}
                   className={`px-2.5 py-1.5 rounded-lg border ${
-                    l.kind === 'turn'
-                      ? 'bg-amber-950/35 border-amber-700/50 text-gold font-bold'
-                      : l.kind === 'damage'
-                        ? 'bg-rose-950/35 border-rose-800/50 text-rose-200'
-                        : l.kind === 'chain'
-                          ? 'bg-cyan-950/35 border-cyan-800/50 text-cyan-200'
-                          : 'bg-abyss/70 border-borderline/60 text-slate-300'
+                    l.kind === 'negate'
+                      ? 'bg-rose-950/60 border-rose-500/70 text-rose-200 font-semibold'
+                      : l.kind === 'turn'
+                        ? 'bg-amber-950/35 border-amber-700/50 text-gold font-bold'
+                        : l.kind === 'damage'
+                          ? 'bg-rose-950/35 border-rose-800/50 text-rose-200'
+                          : l.kind === 'chain'
+                            ? 'bg-cyan-950/35 border-cyan-800/50 text-cyan-200'
+                            : 'bg-abyss/70 border-borderline/60 text-slate-300'
                   } ${l.card_code ? 'cursor-pointer hover:border-cyanfx' : ''}`}
                 >
                   <span className="text-[10px] font-mono text-slate-500 mr-1.5">
@@ -1776,18 +2033,36 @@ export const DuelArena: React.FC<Props> = ({
             </div>
           )}
         </aside>
+        )}
       </div>
 
       {/* Card Action Menu Popup (Visual Card Grid for Extra Deck / GY, compact action list for single card) */}
       {actionMenu && (
         <div
-          className="fixed inset-0 z-30 bg-black/55 flex items-center justify-center p-4"
+          className={`fixed inset-0 z-30 bg-black/45 flex items-center justify-center p-4 ${
+            desktopInspectorVisible ? 'lg:pl-[332px] xl:pl-[368px]' : ''
+          }`}
           onClick={() => setActionMenu(null)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
             className={`w-full ${actionMenu.grid ? 'max-w-2xl' : 'max-w-sm'} max-h-[82vh] flex flex-col rounded-2xl bg-panel border border-gold/50 p-4 space-y-3 shadow-2xl overflow-hidden`}
           >
+            {actionMenu.disabled && (
+              <div className="rounded-xl bg-rose-950/85 border border-rose-500/80 px-3 py-2 text-xs text-rose-100 flex items-start gap-2">
+                <Ban className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-black text-rose-300">
+                    {lang === 'de' ? 'Achtung: Effekte sind aktuell annulliert!' : 'Warning: Effects are currently negated!'}
+                  </div>
+                  <div className="text-[11px] text-rose-200/90 leading-snug mt-0.5">
+                    {lang === 'de'
+                      ? 'Wenn du den Effekt jetzt aktivierst, passiert beim Auflösen nichts (Kosten werden trotzdem gezahlt).'
+                      : 'If you activate this effect now, it will resolve without effect (costs are still paid).'}
+                  </div>
+                </div>
+              </div>
+            )}
             <div className="flex items-center gap-3 shrink-0">
               {!actionMenu.grid && actionMenu.code > 0 && (
                 <img src={cardArtUrl(actionMenu.code, 'small')} alt="" className="w-12 h-16 rounded object-cover" />
@@ -1831,7 +2106,8 @@ export const DuelArena: React.FC<Props> = ({
                   {actionMenu.actions.map((a, idx) => (
                     <button
                       key={idx}
-                      onMouseEnter={() => a.code && setInspectCard({ code: a.code })}
+                      onMouseEnter={() => a.code && previewInspect(a.code)}
+                      onMouseLeave={scheduleHideInspector}
                       onClick={() => {
                         setActionMenu(null);
                         onAction({ cmd: a.cmd, index: a.index });
@@ -1913,7 +2189,9 @@ export const DuelArena: React.FC<Props> = ({
       {/* Graveyard / Banished / Extra Pile Viewer */}
       {pileModal && (
         <div
-          className="fixed inset-0 z-30 bg-black/60 flex items-center justify-center p-4"
+          className={`fixed inset-0 z-30 bg-black/50 flex items-center justify-center p-4 ${
+            desktopInspectorVisible ? 'lg:pl-[332px] xl:pl-[368px]' : ''
+          }`}
           onClick={() => setPileModal(null)}
         >
           <div
@@ -1936,16 +2214,20 @@ export const DuelArena: React.FC<Props> = ({
               {pileModal.cards.map((c, idx) => (
                 <button
                   key={idx}
+                  onMouseEnter={() => c.code && previewInspect(c.code, c)}
+                  onMouseLeave={scheduleHideInspector}
                   onClick={() => {
                     if (c.code) {
-                      setInspectCard({ code: c.code, live: c });
+                      previewInspect(c.code, c);
                       if (typeof window !== 'undefined' && window.innerWidth < 1024) {
                         setMobilePanel('inspector');
+                      } else {
+                        setInspectorPinned(true);
                       }
                     }
                     setPileModal(null);
                   }}
-                  className="text-left rounded-lg bg-abyss border border-borderline p-1"
+                  className="text-left rounded-lg bg-abyss hover:border-gold border border-borderline p-1 transition"
                 >
                   <img
                     src={cardArtUrl(c.code, 'small')}

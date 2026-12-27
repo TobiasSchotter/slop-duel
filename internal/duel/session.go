@@ -1093,9 +1093,9 @@ func (s *Session) consumeEventLocked(m ocgcore.RawMessage) {
 		for i := range s.chain {
 			if s.chain[i].LinkNo == idx {
 				s.chain[i].Negated = true
-				s.addPlayerLog(s.chain[i].Controller, "chain", s.chain[i].Code,
-					fmt.Sprintf("Kettenglied %d (%s) wurde annulliert!", idx, s.chain[i].NameDE),
-					fmt.Sprintf("Chain Link %d (%s) was negated!", idx, s.chain[i].NameEN))
+				s.addPlayerLog(s.chain[i].Controller, "negate", s.chain[i].Code,
+					fmt.Sprintf("Effekt annulliert! Kettenglied %d (%s) wurde negiert.", idx, s.chain[i].NameDE),
+					fmt.Sprintf("Effect negated! Chain Link %d (%s) was negated.", idx, s.chain[i].NameEN))
 			}
 		}
 
@@ -1575,6 +1575,9 @@ func (s *Session) toCardView(c *ocgcore.QueriedCard, con uint8, loc uint32, seq 
 		}
 	}
 	de, en := cardNames(s.cat, c.Code)
+	disabled := (loc == ocgcore.LocationMZone || loc == ocgcore.LocationSZone) &&
+		(c.Position&ocgcore.PosFaceUp != 0) &&
+		(c.Status&(ocgcore.CardStatusDisabled|ocgcore.CardStatusForbidden) != 0)
 	return CardView{
 		Code:        c.Code,
 		NameDE:      de,
@@ -1597,5 +1600,6 @@ func (s *Session) toCardView(c *ocgcore.QueriedCard, con uint8, loc uint32, seq 
 		Sequence:    seq,
 		Location:    loc,
 		Controller:  con,
+		Disabled:    disabled,
 	}
 }

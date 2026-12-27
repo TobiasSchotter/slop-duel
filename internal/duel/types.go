@@ -26,6 +26,7 @@ type CardView struct {
 	Location    uint32   `json:"location"`
 	Controller  uint8    `json:"controller"`
 	Hidden      bool     `json:"hidden,omitempty"`
+	Disabled    bool     `json:"disabled,omitempty"`
 }
 
 // PlayerBoard holds every zone for one player (0 = Human, 1 = Bot).

@@ -868,6 +868,9 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 			if m.Link > 0 {
 				extras += fmt.Sprintf(" | LINK-%d [%s]", m.Link, linkArrowsStr(m.LinkMarker))
 			}
+			if m.Disabled {
+				extras += " | ⚠️ EFFEKTE ANNULLIERT (STATUS_DISABLED — Feldeffekte lösen ohne Wirkung auf!)"
+			}
 			fmt.Fprintf(&b, "- [%s | %s | aktuell %s/%s%s] %s\n", locLabel(ocgcore.LocationMZone, uint32(i)), pos, fmtStat(m.Attack), fmtStat(m.Defense), extras, c.cardBrief(m.Code, lang))
 		}
 	}
@@ -896,6 +899,9 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 			}
 			if (i == 0 || i == 4) && (st.Type&ocgcore.TypePendulum != 0) {
 				extras += fmt.Sprintf(" | Pendelbereich %d/%d", st.LScale, st.RScale)
+			}
+			if st.Disabled {
+				extras += " | ⚠️ EFFEKTE ANNULLIERT (STATUS_DISABLED)"
 			}
 			fmt.Fprintf(&b, "- [%s | %s%s] %s\n", locLabel(ocgcore.LocationSZone, uint32(i)), stateTag, extras, c.cardBrief(st.Code, lang))
 		}
@@ -982,6 +988,9 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 				if m.Counters > 0 {
 					extras += fmt.Sprintf(" | Zählmarken: %d", m.Counters)
 				}
+				if m.Disabled {
+					extras += " | ⚠️ EFFEKTE ANNULLIERT"
+				}
 				fmt.Fprintf(&b, "- [%s | %s | aktuell %d/%d%s] %s\n", locLabel(ocgcore.LocationMZone, uint32(i)), pos, m.Attack, m.Defense, extras, c.cardBrief(m.Code, lang))
 			}
 		}
@@ -996,7 +1005,12 @@ func (c *Coach) summarizeBoard(s *duel.BoardState, lang string) string {
 			if st.Hidden {
 				fmt.Fprintf(&b, "- [%s%s] Verdeckte gegnerische Zauber/Falle\n", locLabel(ocgcore.LocationSZone, uint32(i)), colTag)
 			} else {
-				fmt.Fprintf(&b, "- [%s | offen%s] %s\n", locLabel(ocgcore.LocationSZone, uint32(i)), colTag, c.cardBrief(st.Code, lang))
+				fmt.Fprintf(&b, "- [%s | offen%s%s] %s\n", locLabel(ocgcore.LocationSZone, uint32(i)), colTag, func() string {
+					if st.Disabled {
+						return " | ⚠️ EFFEKTE ANNULLIERT"
+					}
+					return ""
+				}(), c.cardBrief(st.Code, lang))
 			}
 		}
 	}

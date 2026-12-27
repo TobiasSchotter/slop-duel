@@ -165,6 +165,19 @@ export const CardInspector: React.FC<Props> = ({ cardId, liveCard, lang, beginne
 
   return (
     <div className="flex flex-col h-full overflow-y-auto p-3 gap-3 text-sm">
+      {liveCard?.disabled && (
+        <div className="rounded-xl bg-rose-950/80 border border-rose-500/80 px-3 py-2 text-xs text-rose-100 space-y-0.5 shadow">
+          <div className="font-black text-rose-300 flex items-center gap-1.5">
+            <span>🚫</span>
+            <span>{lang === 'de' ? 'Effekte annulliert!' : 'Effects Negated!'}</span>
+          </div>
+          <p className="text-[11px] text-rose-200/90 leading-snug">
+            {lang === 'de'
+              ? 'Die Effekte dieser Karte sind aktuell deaktiviert. Wenn du sie auf dem Feld aktivierst, löst sie ohne Wirkung auf (Kosten werden trotzdem gezahlt).'
+              : 'This card’s effects are currently negated. Activating its on-field effect will resolve without effect (costs are still paid).'}
+          </p>
+        </div>
+      )}
       {/* Compact side-by-side card preview (small cached art = instant paint; full scan in zoom lightbox!) */}
       <div className="flex gap-3 items-start">
         <button

@@ -24,7 +24,10 @@ interface Props {
   state: BoardState;
   lang: Lang;
   shortcutsDisabled?: boolean;
+  inspectorOpen?: boolean;
+  rightDrawerOpen?: boolean;
   onInspect: (code: number) => void;
+  onHoverEnd?: () => void;
   onSubmit: (action: HumanActionPayload) => void;
   onUndo: () => void;
 }
@@ -141,7 +144,10 @@ export const PromptModal: React.FC<Props> = ({
   state,
   lang,
   shortcutsDisabled = false,
+  inspectorOpen = false,
+  rightDrawerOpen = false,
   onInspect,
+  onHoverEnd,
   onSubmit,
   onUndo,
 }) => {
@@ -532,10 +538,30 @@ export const PromptModal: React.FC<Props> = ({
   }
 
   const isYesNoKind = prompt.kind === 'yesno' || prompt.kind === 'effectyn';
+  // For reaction / compact prompts, keep the backdrop click-through (pointer-events-none) so the player
+  // can freely hover ANY card on the battlefield around the prompt to inspect it in the Left Card Details HUD!
+  const allowBoardHoverAround =
+    prompt.kind === 'chain' ||
+    prompt.kind === 'effectyn' ||
+    prompt.kind === 'yesno' ||
+    prompt.kind === 'option' ||
+    prompt.kind === 'position' ||
+    prompt.kind === 'rps';
+
+  const padLeft = inspectorOpen ? 'lg:pl-[332px] xl:pl-[368px]' : '';
+  const padRight = rightDrawerOpen ? 'lg:pr-[372px] xl:pr-[412px]' : '';
 
   return (
-    <div className="absolute inset-0 z-40 bg-obsidian/55 flex items-center justify-center p-2.5 sm:p-4">
-      <div className="w-full max-w-xl max-h-[92%] flex flex-col rounded-2xl bg-panel border border-cyan-500/60 shadow-2xl overflow-hidden">
+    <div
+      className={`absolute inset-0 z-30 flex items-center justify-center p-2.5 sm:p-4 transition-[padding] duration-150 ${padLeft} ${padRight} ${
+        allowBoardHoverAround ? 'pointer-events-none' : 'bg-obsidian/45'
+      }`}
+    >
+      <div
+        className={`pointer-events-auto w-full ${
+          allowBoardHoverAround ? 'max-w-lg' : 'max-w-xl'
+        } max-h-[86%] flex flex-col rounded-2xl bg-panel/96 backdrop-blur-md border border-cyan-500/65 shadow-[0_18px_60px_rgba(0,0,0,0.75)] overflow-hidden`}
+      >
         {/* Header */}
         <div className="px-4 py-3 bg-abyss border-b border-borderline flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -596,7 +622,12 @@ export const PromptModal: React.FC<Props> = ({
                       : 'Current Event (Response Window):'}
                 </div>
                 {topChain ? (
-                  <div onClick={() => onInspect(topChain.code)} className="flex items-start gap-2.5 cursor-pointer">
+                  <div
+                    onMouseEnter={() => onInspect(topChain.code)}
+                    onMouseLeave={() => onHoverEnd?.()}
+                    onClick={() => onInspect(topChain.code)}
+                    className="flex items-start gap-2.5 cursor-pointer rounded-lg p-1 -m-1 hover:bg-white/5 transition"
+                  >
                     <img
                       src={cardArtUrl(topChain.code, 'small')}
                       alt=""
@@ -619,8 +650,10 @@ export const PromptModal: React.FC<Props> = ({
                   </div>
                 ) : lastEvent ? (
                   <div
+                    onMouseEnter={() => lastEvent.card_code && onInspect(lastEvent.card_code)}
+                    onMouseLeave={() => onHoverEnd?.()}
                     onClick={() => lastEvent.card_code && onInspect(lastEvent.card_code)}
-                    className={`flex items-start gap-2.5 ${lastEvent.card_code ? 'cursor-pointer' : ''}`}
+                    className={`flex items-start gap-2.5 ${lastEvent.card_code ? 'cursor-pointer rounded-lg p-1 -m-1 hover:bg-white/5 transition' : ''}`}
                   >
                     {lastEvent.card_code ? (
                       <img
@@ -730,6 +763,7 @@ export const PromptModal: React.FC<Props> = ({
                     <button
                       key={c.index}
                       onMouseEnter={() => onInspect(c.code)}
+                      onMouseLeave={() => onHoverEnd?.()}
                       onClick={() => onSubmit({ index: c.index })}
                       className="w-full flex items-start gap-3 p-2.5 rounded-xl bg-abyss hover:bg-cyan-950/60 border border-cyan-500/50 text-left transition"
                     >
