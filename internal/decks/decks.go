@@ -368,6 +368,49 @@ func CuratedDecks() []Deck {
 				repeat(2, 41999284), // Linkuriboh
 			),
 		},
+		{
+			ID:          "iconic-toon-kingdom",
+			NameDE:      "Toon-Königreich",
+			NameEN:      "Toon Kingdom",
+			Category:    "iconic",
+			Difficulty:  "normal",
+			DescDE:      "Klassisches TCG Toon-Königreich-Deck: Toon-Schwarz Glänzender Soldat, Toon-Dunkler Magier, Rotäugiger Toon-Drache, Comic-Hand, Toon-Schrecken & Rang-7-Xyz.",
+			DescEN:      "Classic TCG Toon Kingdom deck: Toon Black Luster Soldier, Toon Dark Magician, Red-Eyes Toon Dragon, Comic Hand, Toon Terror & Rank 7 Xyz toolbox.",
+			CoverCardID: 28711704,
+			Main: buildList(
+				repeat(3, 28711704), // Toon Black Luster Soldier
+				repeat(3, 21296502), // Toon Dark Magician
+				repeat(3, 64116319), // Toon Harpie Lady
+				repeat(2, 31733941), // Red-Eyes Toon Dragon
+				repeat(3, 66574418), // The Black Stone of Legend
+				repeat(3, 14558127), // Ash Blossom & Joyous Spring
+				repeat(2, 97526666), // Planet Pathfinder
+				repeat(3, 91500017), // Toon Bookmark
+				repeat(3, 89997728), // Toon Table of Contents
+				repeat(3, 43175858), // Toon Kingdom
+				repeat(3, 27699122), // Toon Page-Flip
+				repeat(2, 33453260), // Comic Hand
+				repeat(1, 1845204),  // Instant Fusion
+				repeat(1, 73628505), // Terraforming
+				repeat(1, 24224830), // Called by the Grave
+				repeat(1, 5832914),  // Toon Briefcase
+				repeat(3, 53094821), // Toon Terror
+			),
+			Extra: buildList(
+				repeat(1, 63519819), // Thousand-Eyes Restrict
+				repeat(3, 44405066), // Red-Eyes Flare Metal Dragon
+				repeat(1, 22110647), // Mecha Phantom Beast Dracossack
+				repeat(3, 80117527), // Number 11: Big Eye
+				repeat(1, 86066372), // Accesscode Talker
+				repeat(1, 49202162), // Black Luster Soldier - Soldier of Chaos
+				repeat(1, 29301450), // S:P Little Knight
+				repeat(1, 94259633), // Relinquished Anima
+				repeat(3, 60303245), // Salamangreat Almiraj
+			),
+			Side: buildList(
+				repeat(1, 88032456), // Mimicat
+			),
+		},
 
 		// ==================== COMPETITIVE META ====================
 		{

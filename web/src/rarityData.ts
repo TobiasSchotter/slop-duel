@@ -383,4 +383,15 @@ export const CARD_MAX_RARITY: Record<number, { tier: FoilTier; label: string }> 
   101402094: { tier: "super", label: "Super Rare" },
   101402095: { tier: "ultra", label: "Ultra Rare" },
   101402096: { tier: "super", label: "Super Rare" },
+  // Toon Kingdom (Iconic)
+  1845204: { tier: "qcsr", label: "Quarter Century Secret Rare" },
+  22110647: { tier: "secret", label: "Secret Rare" },
+  31733941: { tier: "super", label: "Super Rare" },
+  49202162: { tier: "ultimate", label: "Ultimate Rare" },
+  60303245: { tier: "qcsr", label: "Quarter Century Secret Rare" },
+  63519819: { tier: "qcsr", label: "Quarter Century Secret Rare" },
+  80117527: { tier: "ultimate", label: "Ultimate Rare" },
+  88032456: { tier: "secret", label: "Secret Rare" },
+  94259633: { tier: "qcsr", label: "Quarter Century Secret Rare" },
+  97526666: { tier: "super", label: "Super Rare" },
 };
