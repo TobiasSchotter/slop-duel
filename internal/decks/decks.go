@@ -524,6 +524,174 @@ func CuratedDecks() []Deck {
 			},
 		},
 		{
+			ID:          "meta-radiant-typhoon",
+			NameDE:      "Glanztaifun",
+			NameEN:      "Radiant Typhoon",
+			Category:    "meta",
+			Difficulty:  "fortgeschritten",
+			DescDE:      "Schnellzauber-Kontrolldeck rund um Mystischer Raum-Taifun: Glanztaifun Eldam, Krosea, Swen, Varuroon, Verbotene Krone & Wind-Toolbox.",
+			DescEN:      "Quick-Play Spell control built around Mystical Space Typhoon: Radiant Typhoon Eldam, Krosea, Swen, Varuroon, Forbidden Crown & WIND toolbox.",
+			CoverCardID: 39341885,
+			Main: buildList(
+				repeat(3, 54143349), // Glanztaifun Eldam
+				repeat(3, 16922142), // Glanztaifun Krosea
+				repeat(3, 80538047), // Glanztaifun Swen
+				repeat(1, 85315450), // Glanztaifun Fonix, die große Flamme
+				repeat(1, 27755794), // Glanztaifun Meghala
+				repeat(1, 53927851), // Glanztaifun Varuroon, der pulsierende Strudel
+				repeat(1, 34242278), // Edler Ritter-Schildträger
+				repeat(3, 14558127), // Aschenblüte & Freudiger Frühling
+				repeat(3, 42141493), // Mulreizendes Fuwalos
+				repeat(3, 12197223), // Shiina, Zwillingsstürme des himmlischen Donners
+				repeat(3, 5318639),  // Mystischer Raum-Taifun
+				repeat(3, 25940932), // Glanztaifun-Aufstieg
+				repeat(3, 20508881), // Glanztaifun-Vision
+				repeat(2, 94103142), // Glanztaifun-Manifestation
+				repeat(1, 67115133), // Glanztaifun-Gesang
+				repeat(3, 98829635), // Verbotene Krone
+				repeat(2, 49238328), // Topf der Extravaganz
+				repeat(1, 53813120), // Glanztaifun-Auftrag
+			),
+			Extra: buildList(
+				repeat(1, 73104892), // Ahornmädchen
+				repeat(2, 71068247), // Totemvogel
+				repeat(2, 95113856), // Phantomfestung Enterblathnir
+				repeat(1, 93039339), // Super-Sternenschlächter TY-PHON - Himmelskrise
+				repeat(3, 39341885), // Glanztaifun Varuroon, das Marine-Eidolon
+				repeat(1, 94259633), // Aufgegebene Seele
+				repeat(2, 90512490), // Großfliege
+				repeat(1, 29301450), // S:P Kleine Ritterin
+				repeat(1, 30674956), // Wynn, die Windverzaubererin in grün
+				repeat(1, 49105782), // Hraesvelgr, der verzweifelte Schicksalsadler
+			),
+			Side: buildList(
+				repeat(2, 27755794), // Glanztaifun Meghala
+				repeat(3, 59438930), // Geisteroger und Schneehase
+				repeat(3, 24203749), // Der große ritterliche Bandit
+				repeat(1, 33854624), // Abgeheuerlicher Magnamhut
+				repeat(1, 94145021), // Kauz & Schlossvogel
+				repeat(1, 94103142), // Glanztaifun-Manifestation
+				repeat(3, 98476659), // Topf der Faulheit
+				repeat(1, 49238328), // Topf der Extravaganz
+			),
+		},
+		{
+			ID:          "meta-mitsurugi",
+			NameDE:      "Mitsurugi",
+			NameEN:      "Mitsurugi",
+			Category:    "meta",
+			Difficulty:  "fortgeschritten",
+			DescDE:      "Japanisch-mythologisches Ritual-Kontrolldeck: Ame no Murakumo & Habakiri no Mitsurugi, Mitsurugi-Ritual, Superpolymerisation & Dominus-Impuls.",
+			DescEN:      "Japanese-mythology Ritual control: Ame no Murakumo & Habakiri no Mitsurugi, Mitsurugi Ritual, Super Polymerization & Dominus Impulse.",
+			CoverCardID: 19899073,
+			Main: buildList(
+				repeat(3, 19899073), // Ame no Murakumo no Mitsurugi
+				repeat(1, 13332685), // Ame no Habakiri no Mitsurugi
+				repeat(1, 55397172), // Futsu no Mitama no Mitsurugi
+				repeat(3, 40543231), // Mitsurugi no Mikoto, Aramasa
+				repeat(1, 82782870), // Mitsurugi no Mikoto, Kusanagi
+				repeat(1, 18176525), // Mitsurugi no Mikoto, Saji
+				repeat(3, 14558127), // Aschenblüte & Freudiger Frühling
+				repeat(3, 42141493), // Mulreizendes Fuwalos
+				repeat(1, 91800273), // Dimensionsverschieber
+				repeat(3, 45171524), // Mitsurugi-Gebete
+				repeat(3, 81560239), // Mitsurugi-Ritual
+				repeat(1, 49721684), // Mitsurugi-Spiegel
+				repeat(3, 13048472), // Vor-Vorbereitung der Riten
+				repeat(3, 48130397), // Superpolymerisation
+				repeat(2, 24461358), // Zerrissene Aufzeichnungen der Riten
+				repeat(2, 30271097), // Der Gefallene und die Tugendhafte
+				repeat(1, 24224830), // Vom Grab gerufen
+				repeat(1, 84211599), // Topf des Wohlstands
+				repeat(1, 17954937), // Mitsurugi-Großreinigung
+				repeat(3, 40366667), // Dominus-Impuls
+			),
+			Extra: buildList(
+				repeat(1, 54757758), // Schlammdrache des Sumpfes
+				repeat(1, 96334243), // Seemonster des Theseus
+				repeat(1, 11765832), // Garura, Flügel des nachklingenden Lebens
+				repeat(1, 87746184), // Albion der markierte Drache
+				repeat(1, 76666602), // Der Drache, der das Dogma verschlingt
+				repeat(1, 78397661), // Ecclesia und der dunkle Drache
+				repeat(1, 66011101), // Nummer 60: Dugares der Zeitlose
+				repeat(1, 46772449), // Übelschar-Exzitonenritter
+				repeat(1, 90590303), // Nummer 41: Bagooska
+				repeat(1, 6983839),  // Tornadodrache
+				repeat(1, 5088741),  // Kodier-Entzünder
+				repeat(1, 90448279), // Göttliches Arsenal AA-ZEUS
+				repeat(1, 29301450), // S:P Kleine Ritterin
+				repeat(1, 8264361),  // Dharc, der finstere Zauberer in düster
+				repeat(1, 73898890), // Deina Mondo
+			),
+			Side: buildList(
+				repeat(1, 76948970), // Mitsurugi no Miko, Wousu
+				repeat(2, 94145021), // Kauz & Schlossvogel
+				repeat(3, 81674782), // Dimensionsriss
+				repeat(3, 98476659), // Topf der Faulheit
+				repeat(2, 14532163), // Blitzsturm
+				repeat(1, 18144506), // Harpyien-Flederwisch
+				repeat(1, 25311006), // Talent der drei Taktiken
+				repeat(1, 6325660),  // Dominus-Funke
+				repeat(1, 41420027), // Feierliches Urteil
+			),
+		},
+		{
+			ID:          "meta-kewl-tune",
+			NameDE:      "Kewl-Empfang",
+			NameEN:      "Kewl Tune",
+			Category:    "meta",
+			Difficulty:  "profi",
+			DescDE:      "DJ- & Empfänger-Synchro-Deck: Kewl-Empfang Einsatz, Mix, Plat, Drehregler, Trackschreiber, Remix & RS mit massivem Handfallen-Lineup.",
+			DescEN:      "DJ Tuner-Synchro powerhouse: Kewl Tune Cue, Mix, Reco, Rotary, Track Maker, Remix & RS backed by a deep handtrap suite.",
+			CoverCardID: 15665977,
+			Main: buildList(
+				repeat(3, 16387555), // Kewl-Empfang Einsatz
+				repeat(3, 16509007), // Kewl-Empfang Mix
+				repeat(3, 89392810), // Kewl-Empfang Plat
+				repeat(3, 17209452), // Kewl-Empfang Drehregler
+				repeat(1, 43904702), // Kewl-Empfang Übersteuer
+				repeat(3, 14558127), // Aschenblüte & Freudiger Frühling
+				repeat(3, 97268402), // Effektverschleierin
+				repeat(3, 73642296), // Geistermädchen & Spukhaus
+				repeat(3, 42141493), // Mulreizendes Fuwalos
+				repeat(2, 94145021), // Kauz & Schlossvogel
+				repeat(2, 59438930), // Geisteroger und Schneehase
+				repeat(1, 70088809), // Fydraulis Harmonia
+				repeat(3, 78058681), // Kewl-Empfang-Synchro
+				repeat(1, 14442329), // JJ „Kewl-Empfang“
+				repeat(3, 99243014), // Synchro-Überholen
+				repeat(1, 24224830), // Vom Grab gerufen
+				repeat(2, 10045474), // Unendliche Unbeständigkeit
+			),
+			Extra: buildList(
+				repeat(2, 42781164), // Kewl-Empfang Trackschreiber
+				repeat(2, 88170262), // Kewl-Empfang Remix
+				repeat(2, 15665977), // Kewl-Empfang RS
+				repeat(1, 39576656), // Kewl-Empfang Knistern
+				repeat(1, 41069676), // Kewl-Empfang Lautheitskrieg
+				repeat(1, 65961304), // Kewl-Empfang B2B
+				repeat(1, 93125329), // Goldenes Wolkenungeheuer - Malong
+				repeat(1, 50793215), // Tiefsee-Primadonna
+				repeat(1, 98506199), // Windpegasus @Ignister
+				repeat(1, 4891376),  // Zalen der gefesselte Drache
+				repeat(1, 821049),   // Visas Amritara
+				repeat(1, 93039339), // Super-Sternenschlächter TY-PHON - Himmelskrise
+			),
+			Side: buildList(
+				repeat(2, 87126721), // Mulreizendes Miauls
+				repeat(2, 84192580), // Mulreizende Purulia
+				repeat(2, 74203495), // PSI-Hüllenpanzer Delta
+				repeat(1, 38814750), // PSI-Hüllenpanzer Gamma
+				repeat(1, 49036338), // PSI-Hüllentreiber
+				repeat(2, 14532163), // Blitzsturm
+				repeat(1, 65681983), // Auslöschungsinformant
+				repeat(1, 18144506), // Harpyien-Flederwisch
+				repeat(1, 18158393), // Mannadium-Umdeutung
+				repeat(1, 41420027), // Feierliches Urteil
+				repeat(1, 84749824), // Ernste Warnung
+			),
+		},
+		{
 			ID:          "meta-elfnote-ars-magna",
 			NameDE:      "Elfnote Ars Magna",
 			NameEN:      "Elfnote Ars Magna",
