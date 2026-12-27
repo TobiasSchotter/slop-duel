@@ -4,20 +4,23 @@ import {
   BookOpen,
   Bot,
   Check,
+  ChevronRight,
   Clock,
   Crosshair,
   Flag,
+  Globe,
   Info,
   Layers,
   Loader2,
+  Menu,
   Music,
   Pause,
-  Pin,
   PinOff,
   Play,
   RotateCcw,
   ScrollText,
   Send,
+  Settings,
   SkipForward,
   Sparkles,
   Swords,
@@ -27,6 +30,7 @@ import {
   Wifi,
   WifiOff,
   X,
+  Zap,
 } from 'lucide-react';
 import { askCoach } from '../api';
 import { t } from '../i18n';
@@ -61,6 +65,8 @@ interface Props {
   onRematch: () => void;
   onBackLobby: () => void;
   onOpenRules: () => void;
+  onNavigateTab?: (tab: 'duel' | 'decks' | 'stats' | 'rules') => void;
+  onToggleLang?: () => void;
 }
 
 interface CardActionOpt {
@@ -88,6 +94,8 @@ export const DuelArena: React.FC<Props> = ({
   onRematch,
   onBackLobby,
   onOpenRules,
+  onNavigateTab,
+  onToggleLang,
 }) => {
   const isPvP = state.mode === 'pvp';
   const opponentLabel = isPvP
@@ -99,6 +107,31 @@ export const DuelArena: React.FC<Props> = ({
   const [inspectorPinned, setInspectorPinned] = useState(false);
   const [hoverSide, setHoverSide] = useState<'left' | 'right'>('left');
   const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
+  const [navMenuOpen, setNavMenuOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const headerBarRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!navMenuOpen && !settingsOpen) return;
+    const onDocDown = (e: MouseEvent) => {
+      if (headerBarRef.current && !headerBarRef.current.contains(e.target as Node)) {
+        setNavMenuOpen(false);
+        setSettingsOpen(false);
+      }
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setNavMenuOpen(false);
+        setSettingsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocDown);
+    window.addEventListener('keydown', onEsc);
+    return () => {
+      document.removeEventListener('mousedown', onDocDown);
+      window.removeEventListener('keydown', onEsc);
+    };
+  }, [navMenuOpen, settingsOpen]);
 
   const previewInspect = (
     code: number,
@@ -695,6 +728,7 @@ export const DuelArena: React.FC<Props> = ({
     grave: rawP0.grave || [],
     banished: rawP0.banished || [],
     extra: rawP0.extra || [],
+    active_hints: rawP0.active_hints || [],
   };
   const p1 = {
     ...rawP1,
@@ -704,6 +738,7 @@ export const DuelArena: React.FC<Props> = ({
     grave: rawP1.grave || [],
     banished: rawP1.banished || [],
     extra: rawP1.extra || [],
+    active_hints: rawP1.active_hints || [],
   };
   const phaseDefs: { key: string; de: string; en: string; tipDE: string; tipEN: string }[] = [
     {
@@ -946,28 +981,118 @@ export const DuelArena: React.FC<Props> = ({
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-obsidian">
-      {/* Top Control & Status Strip */}
-      <div className="landscape-compact-header px-3 py-1.5 bg-abyss border-b border-borderline flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="px-2 py-0.5 rounded bg-panel border border-borderline font-bold text-gold">
-            {t('turn', lang)} {state.turn}
-          </span>
-          <span
-            className={`px-2 py-0.5 rounded font-bold ${
-              state.turn_player === 0 ? 'bg-cyan-500/20 text-cyan-300' : 'bg-rose-500/20 text-rose-300'
-            }`}
-          >
-            {state.turn_player === 0
-              ? t('yourTurn', lang)
-              : isPvP
-                ? lang === 'de'
-                  ? `${opponentLabel}s Zug`
-                  : `${opponentLabel}'s Turn`
-                : t('botTurn', lang)}
-          </span>
+      {/* Single Clean Unified 42px Duel Header (replaces stacked global nav + 17-button toolbar!) */}
+      <div
+        ref={headerBarRef}
+        className="safe-top landscape-compact-header relative z-30 h-11 px-2.5 sm:px-4 bg-abyss/95 border-b border-borderline flex items-center justify-between gap-2 text-xs backdrop-blur"
+      >
+        {/* Left: Compact Navigation Menu + Turn Status Pill */}
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setNavMenuOpen((v) => !v);
+                setSettingsOpen(false);
+              }}
+              className={`h-7 px-2 rounded-lg border flex items-center gap-1.5 transition ${
+                navMenuOpen
+                  ? 'bg-panel border-gold/60 text-gold'
+                  : 'bg-panel/70 border-borderline text-slate-300 hover:text-white hover:bg-slate-800'
+              }`}
+              title={lang === 'de' ? 'Menü (Deck-Builder, Statistik, Regelbuch)' : 'Menu (Deck Builder, Stats, Rulebook)'}
+            >
+              <Menu className="w-3.5 h-3.5" />
+              <img src="/icon.svg" alt="" className="w-4 h-4 shrink-0 hidden sm:block" />
+            </button>
+
+            {navMenuOpen && (
+              <div className="absolute left-0 top-full mt-1.5 w-52 rounded-xl bg-panel/98 border border-borderline shadow-2xl p-1.5 z-50 backdrop-blur-md">
+                <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  YGO-DUEL
+                </div>
+                {onNavigateTab && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNavMenuOpen(false);
+                        onNavigateTab('decks');
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-semibold text-slate-200 hover:bg-slate-800 flex items-center gap-2"
+                    >
+                      <Layers className="w-3.5 h-3.5 text-cyanfx" />
+                      {t('navDecks', lang)}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNavMenuOpen(false);
+                        onNavigateTab('stats');
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-semibold text-slate-200 hover:bg-slate-800 flex items-center gap-2"
+                    >
+                      <Trophy className="w-3.5 h-3.5 text-gold" />
+                      {lang === 'de' ? 'Statistik' : 'Stats'}
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNavMenuOpen(false);
+                    onOpenRules();
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-semibold text-slate-200 hover:bg-slate-800 flex items-center gap-2"
+                >
+                  <BookOpen className="w-3.5 h-3.5 text-gold" />
+                  {t('navRules', lang)}
+                </button>
+                <div className="my-1 border-t border-borderline/70" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNavMenuOpen(false);
+                    const ok =
+                      state.winner != null ||
+                      window.confirm(
+                        lang === 'de'
+                          ? 'Laufendes Duell verlassen und zur Lobby zurückkehren?'
+                          : 'Leave the active duel and return to the Lobby?',
+                      );
+                    if (ok) onBackLobby();
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-semibold text-rose-300 hover:bg-rose-950/60 flex items-center gap-2"
+                >
+                  <Flag className="w-3.5 h-3.5" />
+                  {lang === 'de' ? 'Duell verlassen (Lobby)' : 'Leave Duel (Lobby)'}
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="inline-flex items-center rounded-lg bg-panel/80 border border-borderline/80 overflow-hidden shrink-0">
+            <span className="px-2 py-1 font-bold text-gold">
+              {t('turn', lang)} {state.turn}
+            </span>
+            <span
+              className={`px-2 py-1 font-bold border-l border-borderline/70 ${
+                state.turn_player === 0 ? 'bg-cyan-500/15 text-cyan-300' : 'bg-rose-500/15 text-rose-300'
+              }`}
+            >
+              {state.turn_player === 0
+                ? t('yourTurn', lang)
+                : isPvP
+                  ? lang === 'de'
+                    ? `${opponentLabel}s Zug`
+                    : `${opponentLabel}'s Turn`
+                  : t('botTurn', lang)}
+            </span>
+          </div>
+
           {isPvP && (
             <span
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-bold ${
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold ${
                 state.opponent_connected === false
                   ? 'bg-amber-950/70 border-amber-500/60 text-amber-300'
                   : 'bg-emerald-950/50 border-emerald-500/40 text-emerald-300'
@@ -985,16 +1110,13 @@ export const DuelArena: React.FC<Props> = ({
             </span>
           )}
           {isPvP && pvpRoom?.match_format === 'bo3' && (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-gold/50 bg-amber-950/60 text-gold font-mono font-black text-[10px]">
-              Bo3 • {pvpRoom.series_wins?.[0] ?? 0}:{pvpRoom.series_wins?.[1] ?? 0}
-              <span className="text-amber-200/70 font-sans font-semibold">
-                ({lang === 'de' ? `S${pvpRoom.game_number || 1}` : `G${pvpRoom.game_number || 1}`})
-              </span>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-gold/50 bg-amber-950/60 text-gold font-mono font-black text-[10px]">
+              Bo3 · {pvpRoom.series_wins?.[0] ?? 0}:{pvpRoom.series_wins?.[1] ?? 0}
             </span>
           )}
           {isPvP && turnTimerTotal > 0 && (
             <span
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono font-bold text-[11px] ${
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-mono font-bold text-[11px] ${
                 activeTimerSec <= 15
                   ? 'bg-rose-950 border-rose-400 text-rose-200 animate-pulse'
                   : activeTimerSec <= 30
@@ -1003,100 +1125,59 @@ export const DuelArena: React.FC<Props> = ({
                       ? 'bg-cyan-950/60 border-cyan-500/50 text-cyan-200'
                       : 'bg-panel border-borderline text-slate-300'
               }`}
-              title={
-                timerActiveIsMe
-                  ? lang === 'de'
-                    ? 'Deine verbleibende Zugzeit'
-                    : 'Your remaining turn time'
-                  : lang === 'de'
-                    ? `Verbleibende Zugzeit von ${opponentLabel}`
-                    : `${opponentLabel}'s remaining turn time`
-              }
             >
               <Clock className="w-3 h-3" />
               {formatClock(activeTimerSec)}
             </span>
           )}
-          {/* Human-Readable Phase Pills with Instant Beginner Tooltips */}
-          <div className="hidden md:flex items-center gap-1 ml-1">
-            {phaseDefs.map((ph, idx) => (
-              <div key={ph.key} className="relative group">
+        </div>
+
+        {/* Center: Clean Borderless Phase Progress Stepper with Instant Beginner Tooltips */}
+        <div className="hidden lg:flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-panel/45 border border-borderline/50">
+          {phaseDefs.map((ph, idx) => (
+            <React.Fragment key={ph.key}>
+              {idx > 0 && <ChevronRight className="w-3 h-3 text-slate-600 shrink-0" />}
+              <div className="relative group">
                 <span
-                  className={`inline-block px-2 py-0.5 rounded text-[11px] font-bold cursor-help transition ${
+                  className={`inline-block px-2 py-0.5 rounded-full text-[11px] font-bold cursor-help transition ${
                     state.phase_name === ph.key
                       ? 'bg-gold text-obsidian shadow'
-                      : 'bg-panel text-slate-400 border border-borderline/60 hover:text-slate-200'
+                      : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
                   {lang === 'de' ? ph.de : ph.en}
                 </span>
-                <div
-                  className={`pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-100 absolute top-full mt-1.5 z-50 w-56 px-2.5 py-2 rounded-xl bg-obsidian/98 border border-gold/50 text-[11px] text-slate-200 leading-snug shadow-2xl ${
-                    idx === 0 ? 'left-0' : 'left-1/2 -translate-x-1/2'
-                  }`}
-                >
+                <div className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-100 absolute left-1/2 -translate-x-1/2 top-full mt-2 z-50 w-56 px-2.5 py-2 rounded-xl bg-obsidian/98 border border-gold/50 text-[11px] text-slate-200 leading-snug shadow-2xl">
                   {lang === 'de' ? ph.tipDE : ph.tipEN}
                 </div>
               </div>
-            ))}
-          </div>
+            </React.Fragment>
+          ))}
         </div>
 
-        {/* Pacing, Undo, Chain, Rules Controls */}
-        <div className="flex flex-wrap items-center gap-1.5">
+        {/* Right: Only 5 Essential Controls (Secondary Prefs tucked neatly inside ⚙ Settings Popover!) */}
+        <div className="flex items-center gap-1.5 shrink-0">
           {!isPvP && (
-            <>
-              <button
-                disabled={!state.can_undo}
-                onClick={onUndo}
-                className="px-2 py-1 rounded-lg bg-panel disabled:opacity-35 hover:bg-slate-800 border border-borderline text-slate-200 flex items-center gap-1"
-                title={t('undo', lang)}
-              >
-                <RotateCcw className="w-3.5 h-3.5 text-cyanfx" />
-                <span className="hidden sm:inline">{t('undo', lang)}</span>
-              </button>
-
-              <button
-                onClick={() => onUpdateSettings({ paused: !state.paused })}
-                className={`px-2 py-1 rounded-lg border flex items-center gap-1 ${
-                  state.paused
-                    ? 'bg-amber-500/20 border-gold text-gold'
-                    : 'bg-panel border-borderline text-slate-200 hover:bg-slate-800'
-                }`}
-              >
-                {state.paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-                <span className="hidden sm:inline">{state.paused ? t('resume', lang) : t('pause', lang)}</span>
-              </button>
-
-              {state.paused && (
-                <button
-                  onClick={onStepBot}
-                  className="px-2 py-1 rounded-lg bg-cyan-500/20 border border-cyanfx text-cyan-200 flex items-center gap-1"
-                >
-                  <SkipForward className="w-3.5 h-3.5" /> {t('step', lang)}
-                </button>
-              )}
-
-              <select
-                value={state.speed}
-                onChange={(e) => onUpdateSettings({ speed: e.target.value })}
-                className="px-2 py-1 rounded-lg bg-panel border border-borderline text-slate-200 text-xs"
-                title={t('speed', lang)}
-              >
-                <option value="slow">🐢 {lang === 'de' ? 'Lernmodus' : 'Slow'}</option>
-                <option value="normal">▶ Normal</option>
-                <option value="fast">⚡ {lang === 'de' ? 'Schnell' : 'Fast'}</option>
-              </select>
-            </>
+            <button
+              type="button"
+              disabled={!state.can_undo}
+              onClick={onUndo}
+              className="h-7 px-2 rounded-lg bg-panel/80 disabled:opacity-30 hover:bg-slate-800 border border-borderline text-slate-200 flex items-center gap-1 font-semibold transition"
+              title={t('undo', lang)}
+            >
+              <RotateCcw className="w-3.5 h-3.5 text-cyanfx" />
+              <span className="hidden sm:inline">{t('undo', lang)}</span>
+            </button>
           )}
 
           <button
+            type="button"
             onClick={() => {
               const next =
                 state.chain_mode === 'auto' ? 'on' : state.chain_mode === 'on' ? 'off' : 'auto';
               onUpdateSettings({ chain_mode: next });
             }}
-            className={`px-2 py-1 rounded-lg border text-[11px] font-semibold ${
+            className={`h-7 px-2 rounded-lg border text-[11px] font-semibold transition ${
               state.chain_mode === 'off'
                 ? 'bg-slate-800 border-slate-600 text-slate-400'
                 : state.chain_mode === 'on'
@@ -1112,90 +1193,6 @@ export const DuelArena: React.FC<Props> = ({
             Chain: {state.chain_mode.toUpperCase()}
           </button>
 
-          <button
-            onClick={() => {
-              const next = !foilOn;
-              setFoilOn(next);
-              setFoilEnabled(next);
-            }}
-            className={`px-2 py-1 rounded-lg border flex items-center gap-1 text-[11px] font-semibold transition ${
-              foilOn
-                ? 'bg-gradient-to-r from-amber-500/20 via-fuchsia-500/20 to-cyan-500/20 border-gold/60 text-amber-200'
-                : 'bg-panel border-borderline text-slate-400 hover:text-white'
-            }`}
-            title={
-              lang === 'de'
-                ? 'High-Rarity Holo/Foil (Starlight, QCSR, Ultimate, Secret Rare) an/aus'
-                : 'Toggle High-Rarity Holo/Foil (Starlight, QCSR, Ultimate, Secret Rare)'
-            }
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span className="hidden xl:inline">Foil</span>
-          </button>
-
-          <button
-            onClick={() => {
-              const next = !musicOn;
-              setMusicOn(next);
-              duelAudio.setMusicEnabled(next);
-            }}
-            className={`px-2 py-1 rounded-lg border flex items-center gap-1 text-[11px] font-semibold transition ${
-              musicOn
-                ? 'bg-cyan-500/20 border-cyanfx text-cyan-200'
-                : 'bg-panel border-borderline text-slate-400 hover:text-white'
-            }`}
-            title={lang === 'de' ? 'Chill Duell-Musik an/aus' : 'Toggle chill battle music'}
-          >
-            <Music className="w-3.5 h-3.5" />
-            <span className="hidden xl:inline">{musicOn ? 'BGM' : 'BGM'}</span>
-          </button>
-
-          <button
-            onClick={() => {
-              const next = !sfxOn;
-              setSfxOn(next);
-              duelAudio.setSfxEnabled(next);
-            }}
-            className={`p-1.5 rounded-lg border transition ${
-              sfxOn
-                ? 'bg-panel border-borderline text-emerald-300 hover:bg-slate-800'
-                : 'bg-slate-900 border-slate-700 text-slate-500'
-            }`}
-            title={lang === 'de' ? 'Sound-Effekte an/aus' : 'Toggle sound effects'}
-            aria-label={lang === 'de' ? 'Sound-Effekte an/aus' : 'Toggle sound effects'}
-          >
-            {sfxOn ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-          </button>
-
-          <button
-            onClick={onOpenRules}
-            className="px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-gold/40 text-gold flex items-center gap-1 font-semibold"
-          >
-            <BookOpen className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{t('navRules', lang)}</span>
-          </button>
-
-          {/* Unified Desktop + Mobile Panel Toggles (Details / Coach / Log) */}
-          <button
-            type="button"
-            onClick={() => {
-              if (typeof window !== 'undefined' && window.innerWidth < 1024) {
-                setMobilePanel(mobilePanel === 'inspector' ? 'none' : 'inspector');
-              } else {
-                setInspectorPinned((v) => !v);
-              }
-            }}
-            className={`px-2 py-1 rounded-lg border flex items-center gap-1 font-semibold transition ${
-              inspectorPinned || mobilePanel === 'inspector'
-                ? 'bg-cyan-500/20 border-cyanfx text-cyan-200'
-                : 'bg-panel border-borderline text-cyanfx hover:bg-slate-800'
-            }`}
-            title={lang === 'de' ? 'Kartendetails anpinnen/schließen (I)' : 'Pin/close Card Details (I)'}
-          >
-            <Info className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{lang === 'de' ? 'Details' : 'Info'}</span>
-          </button>
-
           {allowCoach && (
             <button
               type="button"
@@ -1208,10 +1205,10 @@ export const DuelArena: React.FC<Props> = ({
                   setRightDrawerOpen((v) => (rightTab === 'coach' ? !v : true));
                 }
               }}
-              className={`px-2 py-1 rounded-lg border flex items-center gap-1 font-semibold transition ${
+              className={`h-7 px-2.5 rounded-lg border flex items-center gap-1 font-semibold transition ${
                 (rightDrawerOpen && rightTab === 'coach') || (mobilePanel === 'log' && rightTab === 'coach')
                   ? 'bg-cyan-500/25 border-cyanfx text-cyan-100 shadow-glow'
-                  : 'bg-panel border-borderline text-gold hover:bg-slate-800'
+                  : 'bg-panel/80 border-borderline text-gold hover:bg-slate-800'
               }`}
               title={lang === 'de' ? 'KI-Coach öffnen/schließen (C)' : 'Open/close AI Coach (C)'}
             >
@@ -1235,33 +1232,216 @@ export const DuelArena: React.FC<Props> = ({
                 setRightDrawerOpen((v) => (rightTab === 'log' ? !v : true));
               }
             }}
-            className={`px-2 py-1 rounded-lg border flex items-center gap-1 font-semibold transition ${
+            className={`h-7 px-2 rounded-lg border flex items-center gap-1 font-semibold transition ${
               (rightDrawerOpen && rightTab === 'log') || (mobilePanel === 'log' && rightTab === 'log')
                 ? 'bg-amber-500/20 border-gold text-gold'
-                : 'bg-panel border-borderline text-slate-300 hover:bg-slate-800'
+                : 'bg-panel/80 border-borderline text-slate-300 hover:bg-slate-800'
             }`}
             title={lang === 'de' ? 'Duell-Protokoll öffnen/schließen (L)' : 'Open/close Duel Log (L)'}
           >
             <ScrollText className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">Log</span>
-            <span className="text-[10px] font-mono text-slate-400">({(state.recent_logs || []).length})</span>
+            <span className="hidden sm:inline">Log</span>
+            <span className="text-[10px] font-mono text-slate-400">{(state.recent_logs || []).length}</span>
           </button>
 
-          <button
-            onClick={() => {
-              const ok = window.confirm(
-                lang === 'de'
-                  ? 'Möchtest du dieses Duell wirklich aufgeben?'
-                  : 'Are you sure you want to surrender this duel?',
-              );
-              if (ok) onSurrender();
-            }}
-            className="p-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900 border border-rose-800 text-rose-300"
-            title={t('surrender', lang)}
-            aria-label={t('surrender', lang)}
-          >
-            <Flag className="w-3.5 h-3.5" />
-          </button>
+          {/* Settings Popover (Pause, Tempo, Foil, BGM, SFX, Details Pin, Rules, Language, Surrender) */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsOpen((v) => !v);
+                setNavMenuOpen(false);
+              }}
+              className={`relative h-7 w-7 rounded-lg border flex items-center justify-center transition ${
+                settingsOpen
+                  ? 'bg-panel border-gold text-gold'
+                  : 'bg-panel/80 border-borderline text-slate-300 hover:text-white hover:bg-slate-800'
+              }`}
+              title={lang === 'de' ? 'Einstellungen & Optionen' : 'Settings & Options'}
+              aria-label={lang === 'de' ? 'Einstellungen & Optionen' : 'Settings & Options'}
+            >
+              <Settings className="w-3.5 h-3.5" />
+              {state.paused && (
+                <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-gold ring-2 ring-abyss" />
+              )}
+            </button>
+
+            {settingsOpen && (
+              <div className="absolute right-0 top-full mt-1.5 w-64 rounded-2xl bg-panel/98 border border-borderline shadow-2xl p-2.5 z-50 backdrop-blur-md space-y-2.5">
+                {!isPvP && (
+                  <div className="space-y-1.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1">
+                      {lang === 'de' ? 'Bot-Steuerung' : 'Bot Pacing'}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onUpdateSettings({ paused: !state.paused })}
+                        className={`flex-1 py-1.5 px-2 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 ${
+                          state.paused
+                            ? 'bg-amber-500/20 border-gold text-gold'
+                            : 'bg-abyss border-borderline text-slate-200 hover:bg-slate-800'
+                        }`}
+                      >
+                        {state.paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+                        {state.paused ? t('resume', lang) : t('pause', lang)}
+                      </button>
+                      {state.paused && (
+                        <button
+                          type="button"
+                          onClick={onStepBot}
+                          className="py-1.5 px-2.5 rounded-lg bg-cyan-500/20 border border-cyanfx text-cyan-200 text-xs font-semibold flex items-center gap-1"
+                        >
+                          <SkipForward className="w-3.5 h-3.5" /> {t('step', lang)}
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-3 gap-1 bg-abyss p-1 rounded-lg border border-borderline/70">
+                      {[
+                        { val: 'slow', label: lang === 'de' ? 'Lern' : 'Slow' },
+                        { val: 'normal', label: 'Normal' },
+                        { val: 'fast', label: lang === 'de' ? 'Schnell' : 'Fast' },
+                      ].map((sp) => (
+                        <button
+                          key={sp.val}
+                          type="button"
+                          onClick={() => onUpdateSettings({ speed: sp.val })}
+                          className={`py-1 rounded-md text-[11px] font-bold transition ${
+                            state.speed === sp.val
+                              ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-500/50'
+                              : 'text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          {sp.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1">
+                    {lang === 'de' ? 'Darstellung & Audio' : 'Visuals & Audio'}
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !foilOn;
+                        setFoilOn(next);
+                        setFoilEnabled(next);
+                      }}
+                      className={`py-1.5 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 ${
+                        foilOn
+                          ? 'bg-amber-500/20 border-gold/60 text-amber-200'
+                          : 'bg-abyss border-borderline text-slate-400'
+                      }`}
+                    >
+                      <Sparkles className="w-3 h-3" /> Foil
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !musicOn;
+                        setMusicOn(next);
+                        duelAudio.setMusicEnabled(next);
+                      }}
+                      className={`py-1.5 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 ${
+                        musicOn
+                          ? 'bg-cyan-500/20 border-cyanfx text-cyan-200'
+                          : 'bg-abyss border-borderline text-slate-400'
+                      }`}
+                    >
+                      <Music className="w-3 h-3" /> BGM
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !sfxOn;
+                        setSfxOn(next);
+                        duelAudio.setSfxEnabled(next);
+                      }}
+                      className={`py-1.5 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1 ${
+                        sfxOn
+                          ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-300'
+                          : 'bg-abyss border-borderline text-slate-400'
+                      }`}
+                    >
+                      {sfxOn ? <Volume2 className="w-3 h-3" /> : <VolumeX className="w-3 h-3" />} SFX
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-1 border-t border-borderline/70 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                        setMobilePanel(mobilePanel === 'inspector' ? 'none' : 'inspector');
+                      } else {
+                        setInspectorPinned((v) => !v);
+                      }
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-semibold text-slate-200 hover:bg-slate-800 flex items-center justify-between"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Info className="w-3.5 h-3.5 text-cyanfx" />
+                      {lang === 'de' ? 'Kartendetails anpinnen' : 'Pin Card Details'}
+                    </span>
+                    <kbd className="text-[10px] font-mono text-slate-400">I</kbd>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      onOpenRules();
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-semibold text-slate-200 hover:bg-slate-800 flex items-center gap-2"
+                  >
+                    <BookOpen className="w-3.5 h-3.5 text-gold" />
+                    {t('navRules', lang)}
+                  </button>
+                  {onToggleLang && (
+                    <button
+                      type="button"
+                      onClick={onToggleLang}
+                      className="w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-semibold text-slate-200 hover:bg-slate-800 flex items-center justify-between"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Globe className="w-3.5 h-3.5 text-cyanfx" />
+                        {lang === 'de' ? 'Sprache' : 'Language'}
+                      </span>
+                      <span className="text-[11px] font-bold">
+                        <span className={lang === 'de' ? 'text-gold' : 'text-slate-500'}>DE</span>
+                        <span className="text-slate-600"> / </span>
+                        <span className={lang === 'en' ? 'text-gold' : 'text-slate-500'}>EN</span>
+                      </span>
+                    </button>
+                  )}
+                </div>
+
+                <div className="border-t border-borderline/70 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      const ok = window.confirm(
+                        lang === 'de'
+                          ? 'Möchtest du dieses Duell wirklich aufgeben?'
+                          : 'Are you sure you want to surrender this duel?',
+                      );
+                      if (ok) onSurrender();
+                    }}
+                    className="w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-bold text-rose-300 hover:bg-rose-950/70 flex items-center gap-2"
+                  >
+                    <Flag className="w-3.5 h-3.5" />
+                    {t('surrender', lang)}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -1269,7 +1449,7 @@ export const DuelArena: React.FC<Props> = ({
       <div className="flex-1 min-h-0 relative flex flex-col overflow-hidden">
         {/* Main Full-Width Duel Field */}
         <main
-          className={`flex-1 min-h-0 w-full duel-mat flex flex-col justify-between px-2 sm:px-4 py-1.5 sm:py-2 overflow-hidden relative gap-1.5 ${
+          className={`flex-1 min-h-0 w-full duel-mat flex flex-col justify-between px-2 sm:px-3 py-1 sm:py-1.5 overflow-hidden relative gap-1 ${
             boardShake ? 'anim-impact' : ''
           }`}
         >
@@ -1381,7 +1561,7 @@ export const DuelArena: React.FC<Props> = ({
             </div>
           ) : null}
 
-          {/* Opponent Hand Fan (Compact Top Strip — LP lives on Left Wing on Desktop, inline on Mobile) */}
+          {/* Opponent Hand Fan (Sleek Master-Duel Top Strip — LP lives on Left Sidecar on Desktop, inline on Mobile) */}
           <div className="shrink-0 w-full flex items-center justify-between lg:justify-center gap-2 px-1">
             <div className="lg:hidden relative flex items-center gap-1.5">
               <span
@@ -1397,7 +1577,7 @@ export const DuelArena: React.FC<Props> = ({
                 D:{p1.deck_count} E:{p1.extra_count}
               </span>
             </div>
-            <div className="flex items-center justify-center gap-1 sm:gap-1.5 h-[42px] sm:h-[50px]">
+            <div className="flex items-center justify-center gap-1 sm:gap-1.5 h-[32px] sm:h-[38px]">
               {p1.hand.map((c, idx) => (
                 <div
                   key={idx}
@@ -1410,7 +1590,7 @@ export const DuelArena: React.FC<Props> = ({
                     }
                   }}
                   onClick={() => !c.hidden && c.code && handleCardClick(c)}
-                  className={`h-[40px] sm:h-[48px] aspect-[59/86] rounded-md bg-gradient-to-br from-rose-950 via-stone-900 to-slate-950 border border-rose-700/70 shadow-md overflow-hidden transition-transform ${
+                  className={`h-[30px] sm:h-[36px] aspect-[59/86] rounded bg-gradient-to-br from-rose-950 via-stone-900 to-slate-950 border border-rose-700/70 shadow-md overflow-hidden transition-transform ${
                     !c.hidden && c.code > 0 ? 'cursor-pointer hover:scale-110 hover:border-gold' : ''
                   }`}
                 >
@@ -1427,111 +1607,159 @@ export const DuelArena: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Center Battlefield Row: Left LP Wing + Tight Framed Master-Duel Playmat + Right Phase Wing */}
-          <div className="flex-1 min-h-0 w-full flex items-stretch gap-2 xl:gap-3 px-1">
-            {/* Desktop Left Wing: Opponent LP (top) & Your LP + Quick Pile Actions (bottom) */}
-            <div className="hidden lg:flex shrink-0 w-40 xl:w-44 py-1 flex-col justify-between items-stretch z-10">
-              {/* Opponent LP Card */}
-              <div className="relative rounded-xl bg-abyss/90 border border-rose-500/45 px-3 py-2 shadow-lg backdrop-blur-sm">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-rose-300/80">
-                  {isPvP ? opponentLabel : 'Bot'}
-                </div>
-                <div
-                  className={`font-mono font-black text-xl leading-tight transition-colors ${
-                    lpDelta.p1 && lpDelta.p1 < 0 ? 'text-white drop-shadow-[0_0_12px_rgba(244,63,94,0.95)]' : 'text-rose-300'
-                  }`}
-                >
-                  {p1.lp} <span className="text-xs font-bold opacity-70">LP</span>
-                </div>
-                <div className="text-[10px] text-slate-400 mt-0.5">
-                  Deck {p1.deck_count} • Extra {p1.extra_count} • Hand {p1.hand.length}
-                </div>
-                {lpDelta.p1 !== undefined && (
-                  <span
-                    key={`d1-${lpDelta.key}`}
-                    className={`anim-damage pointer-events-none absolute left-3 top-full mt-1 font-mono font-black text-lg drop-shadow-lg z-30 ${
-                      lpDelta.p1 < 0 ? 'text-rose-400' : 'text-emerald-400'
-                    }`}
-                  >
-                    {lpDelta.p1 > 0 ? `+${lpDelta.p1}` : lpDelta.p1} LP
-                  </span>
-                )}
-              </div>
-
-              {/* Player LP Card + Playable Pile Quick Pills */}
-              <div className="space-y-2 pointer-events-auto">
-                <div className="flex flex-col items-start gap-1.5">
-                  {extraDeckActions.length > 0 && (
-                    <button
-                      onClick={() =>
-                        openPileActions(t('extraDeck', lang), extraDeckActions, p0.extra, 'bg-cyan-400 text-obsidian')
-                      }
-                      className="px-2.5 py-1 rounded-lg bg-purple-500/25 border border-purple-400 text-purple-100 text-xs font-bold playable-glow flex items-center gap-1.5 shadow"
-                    >
-                      <Layers className="w-3.5 h-3.5" /> Extra Deck ({extraDeckActions.length})
-                    </button>
-                  )}
-                  {gyActions.length > 0 && (
-                    <button
-                      onClick={() =>
-                        openPileActions(t('graveyard', lang), gyActions, p0.grave, 'bg-emerald-400 text-obsidian')
-                      }
-                      className="px-2.5 py-1 rounded-lg bg-amber-500/25 border border-amber-400 text-amber-100 text-xs font-bold playable-glow shadow"
-                    >
-                      {t('graveyard', lang)} ({gyActions.length})
-                    </button>
-                  )}
-                  {banishedActions.length > 0 && (
-                    <button
-                      onClick={() =>
-                        openPileActions(t('banished', lang), banishedActions, p0.banished, 'bg-cyan-400 text-obsidian')
-                      }
-                      className="px-2.5 py-1 rounded-lg bg-cyan-500/25 border border-cyan-400 text-cyan-100 text-xs font-bold playable-glow shadow"
-                    >
-                      {t('banished', lang)} ({banishedActions.length})
-                    </button>
-                  )}
-                </div>
-                <div className="relative rounded-xl bg-abyss/90 border border-cyan-500/45 px-3 py-2 shadow-lg backdrop-blur-sm">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-cyan-300/80">
-                    {isPvP ? state.my_name || (lang === 'de' ? 'Du' : 'You') : lang === 'de' ? 'Deine LP' : 'Your LP'}
-                  </div>
-                  <div
-                    className={`font-mono font-black text-xl leading-tight transition-colors ${
-                      lpDelta.p0 && lpDelta.p0 < 0 ? 'text-rose-400 drop-shadow-[0_0_12px_rgba(244,63,94,0.95)]' : 'text-cyan-300'
-                    }`}
-                  >
-                    {p0.lp} <span className="text-xs font-bold opacity-70">LP</span>
-                  </div>
-                  <div className="text-[10px] text-slate-400 mt-0.5">
-                    Deck {p0.deck_count} • Extra {p0.extra_count}
-                  </div>
-                  {lpDelta.p0 !== undefined && (
-                    <span
-                      key={`d0-${lpDelta.key}`}
-                      className={`anim-damage pointer-events-none absolute left-3 -top-7 font-mono font-black text-lg drop-shadow-lg z-30 ${
-                        lpDelta.p0 < 0 ? 'text-rose-400' : 'text-emerald-400'
+          {/* Cohesive Centered Tabletop Cockpit: [Left LP Sidecar] — 16px — [Framed 7×5 Playmat] — 16px — [Right Phase Sidecar] */}
+          <div className="flex-1 min-h-0 w-full playmat-stage flex items-center justify-center">
+            <div className="h-full max-w-full flex items-center justify-center gap-3 xl:gap-4">
+              {/* Desktop Left Sidecar (anchored right beside the playmat — zero dead space!) */}
+              <div className="hidden lg:flex shrink-0 w-[184px] xl:w-[192px] h-full py-1 flex-col justify-between items-stretch z-10">
+                {/* Top: Opponent LP Card + Health Bar + Opponent Active Lingering Effects */}
+                <div className="space-y-1.5">
+                  <div className="relative rounded-xl bg-abyss/90 border border-rose-500/45 px-3 py-2 shadow-lg backdrop-blur-sm">
+                    <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-rose-300/85">
+                      <span className="truncate">{isPvP ? opponentLabel : 'Bot'}</span>
+                      <span className="font-mono text-slate-400 normal-case">H:{p1.hand.length}</span>
+                    </div>
+                    <div
+                      className={`font-mono font-black text-xl leading-tight mt-0.5 transition-colors ${
+                        lpDelta.p1 && lpDelta.p1 < 0 ? 'text-white drop-shadow-[0_0_12px_rgba(244,63,94,0.95)]' : 'text-rose-300'
                       }`}
                     >
-                      {lpDelta.p0 > 0 ? `+${lpDelta.p0}` : lpDelta.p0} LP
-                    </span>
+                      {p1.lp} <span className="text-[11px] font-bold opacity-70">LP</span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 rounded-full bg-slate-900 overflow-hidden border border-rose-950">
+                      <div
+                        className="h-full bg-gradient-to-r from-rose-600 to-rose-400 transition-all duration-500"
+                        style={{ width: `${Math.max(0, Math.min(100, (p1.lp / 8000) * 100))}%` }}
+                      />
+                    </div>
+                    <div className="text-[10px] text-slate-400 mt-1 flex justify-between">
+                      <span>Deck {p1.deck_count}</span>
+                      <span>Extra {p1.extra_count}</span>
+                    </div>
+                    {lpDelta.p1 !== undefined && (
+                      <span
+                        key={`d1-${lpDelta.key}`}
+                        className={`anim-damage pointer-events-none absolute left-3 top-full mt-1 font-mono font-black text-lg drop-shadow-lg z-30 ${
+                          lpDelta.p1 < 0 ? 'text-rose-400' : 'text-emerald-400'
+                        }`}
+                      >
+                        {lpDelta.p1 > 0 ? `+${lpDelta.p1}` : lpDelta.p1} LP
+                      </span>
+                    )}
+                  </div>
+                  {p1.active_hints.length > 0 && (
+                    <div className="space-y-1">
+                      {p1.active_hints.slice(0, 3).map((h) => (
+                        <div
+                          key={h.desc}
+                          onMouseEnter={(e) => h.code && previewInspect(h.code, undefined, e)}
+                          onMouseLeave={hideHoverInspector}
+                          onClick={() => h.code && pinInspect(h.code)}
+                          className={`px-2 py-1 rounded-lg bg-rose-950/65 border border-rose-500/40 text-[10px] text-rose-200 leading-tight flex items-start gap-1.5 ${
+                            h.code ? 'cursor-pointer hover:border-rose-400' : ''
+                          }`}
+                          title={h.text}
+                        >
+                          <Zap className="w-3 h-3 text-rose-400 shrink-0 mt-0.5" />
+                          <span className="line-clamp-2">{h.text}</span>
+                        </div>
+                      ))}
+                    </div>
                   )}
                 </div>
-              </div>
-            </div>
 
-            {/* Tight, Tall, Framed 7×5 Master-Duel Playmat — fills 100% of available height with exact 1.15:1 geometry! */}
-            <div
-              className="flex-1 min-w-0 min-h-0 flex items-center justify-center"
-              style={{ containerType: 'size' }}
-            >
-            <div
-              style={{
-                width: 'min(100cqw, calc(100cqh * 1.15))',
-                height: 'min(100cqh, calc(100cqw / 1.15))',
-              }}
-              className="grid grid-rows-5 gap-1.5 sm:gap-2 p-2 sm:p-2.5 rounded-2xl border border-gold/25 bg-gradient-to-b from-slate-950/75 via-obsidian/65 to-slate-950/75 shadow-[0_0_50px_rgba(0,0,0,0.65)]"
-            >
+                {/* Middle: Your Active Lingering Effects (e.g., Funny Dark Rabbit extra Normal Summon!) */}
+                {p0.active_hints.length > 0 && (
+                  <div className="space-y-1 my-auto py-1">
+                    {p0.active_hints.slice(0, 3).map((h) => (
+                      <div
+                        key={h.desc}
+                        onMouseEnter={(e) => h.code && previewInspect(h.code, undefined, e)}
+                        onMouseLeave={hideHoverInspector}
+                        onClick={() => h.code && pinInspect(h.code)}
+                        className={`px-2.5 py-1.5 rounded-xl bg-amber-950/60 border border-gold/55 text-[10px] text-amber-100 leading-snug shadow flex items-start gap-1.5 ${
+                          h.code ? 'cursor-pointer hover:border-gold' : ''
+                        }`}
+                        title={h.text}
+                      >
+                        <Zap className="w-3.5 h-3.5 text-gold shrink-0 mt-0.5" />
+                        <span className="line-clamp-3">{h.text}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Bottom: Playable Pile Quick Pills + Your LP Card + Health Bar */}
+                <div className="space-y-2">
+                  <div className="flex flex-col items-stretch gap-1.5">
+                    {extraDeckActions.length > 0 && (
+                      <button
+                        onClick={() =>
+                          openPileActions(t('extraDeck', lang), extraDeckActions, p0.extra, 'bg-cyan-400 text-obsidian')
+                        }
+                        className="px-2.5 py-1.5 rounded-lg bg-purple-500/25 border border-purple-400 text-purple-100 text-xs font-bold playable-glow flex items-center justify-center gap-1.5 shadow"
+                      >
+                        <Layers className="w-3.5 h-3.5" /> Extra Deck ({extraDeckActions.length})
+                      </button>
+                    )}
+                    {gyActions.length > 0 && (
+                      <button
+                        onClick={() =>
+                          openPileActions(t('graveyard', lang), gyActions, p0.grave, 'bg-emerald-400 text-obsidian')
+                        }
+                        className="px-2.5 py-1.5 rounded-lg bg-amber-500/25 border border-amber-400 text-amber-100 text-xs font-bold playable-glow shadow"
+                      >
+                        {t('graveyard', lang)} ({gyActions.length})
+                      </button>
+                    )}
+                    {banishedActions.length > 0 && (
+                      <button
+                        onClick={() =>
+                          openPileActions(t('banished', lang), banishedActions, p0.banished, 'bg-cyan-400 text-obsidian')
+                        }
+                        className="px-2.5 py-1.5 rounded-lg bg-cyan-500/25 border border-cyan-400 text-cyan-100 text-xs font-bold playable-glow shadow"
+                      >
+                        {t('banished', lang)} ({banishedActions.length})
+                      </button>
+                    )}
+                  </div>
+                  <div className="relative rounded-xl bg-abyss/90 border border-cyan-500/45 px-3 py-2 shadow-lg backdrop-blur-sm">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-cyan-300/85 truncate">
+                      {isPvP ? state.my_name || (lang === 'de' ? 'Du' : 'You') : lang === 'de' ? 'Deine LP' : 'Your LP'}
+                    </div>
+                    <div
+                      className={`font-mono font-black text-xl leading-tight mt-0.5 transition-colors ${
+                        lpDelta.p0 && lpDelta.p0 < 0 ? 'text-rose-400 drop-shadow-[0_0_12px_rgba(244,63,94,0.95)]' : 'text-cyan-300'
+                      }`}
+                    >
+                      {p0.lp} <span className="text-[11px] font-bold opacity-70">LP</span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 rounded-full bg-slate-900 overflow-hidden border border-cyan-950">
+                      <div
+                        className="h-full bg-gradient-to-r from-cyan-500 to-sky-300 transition-all duration-500"
+                        style={{ width: `${Math.max(0, Math.min(100, (p0.lp / 8000) * 100))}%` }}
+                      />
+                    </div>
+                    <div className="text-[10px] text-slate-400 mt-1 flex justify-between">
+                      <span>Deck {p0.deck_count}</span>
+                      <span>Extra {p0.extra_count}</span>
+                    </div>
+                    {lpDelta.p0 !== undefined && (
+                      <span
+                        key={`d0-${lpDelta.key}`}
+                        className={`anim-damage pointer-events-none absolute left-3 -top-7 font-mono font-black text-lg drop-shadow-lg z-30 ${
+                          lpDelta.p0 < 0 ? 'text-rose-400' : 'text-emerald-400'
+                        }`}
+                      >
+                        {lpDelta.p0 > 0 ? `+${lpDelta.p0}` : lpDelta.p0} LP
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Tight, Tall, Framed 7×5 Master-Duel Playmat — fills 100% of stage height with exact 1.15:1 geometry! */}
+              <div className="playmat-frame shrink-0 grid grid-rows-5 gap-1.5 sm:gap-2 p-2 sm:p-2.5 rounded-2xl border border-gold/25 bg-gradient-to-b from-slate-950/75 via-obsidian/65 to-slate-950/75 shadow-[0_0_50px_rgba(0,0,0,0.65)]">
             {/* Row 1: Opponent Spell/Trap + Piles */}
             <div className="grid grid-cols-7 gap-1.5 sm:gap-2 min-h-0 h-full items-center">
               <PileBox
@@ -1666,49 +1894,75 @@ export const DuelArena: React.FC<Props> = ({
               />
             </div>
             </div>
-            </div>
 
-            {/* Desktop Right Wing: Master-Duel Phase Action Buttons */}
-            <div className="hidden lg:flex shrink-0 w-40 xl:w-44 py-1 flex-col justify-center items-stretch gap-2.5 z-10">
-              <div className="flex flex-col items-stretch gap-2 w-full pointer-events-auto">
-                {isMyIdle && prompt.can_to_bp && (
-                  <button
-                    onClick={() => onAction({ cmd: 'to_bp' })}
-                    className="px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-rose-500 hover:brightness-110 text-white font-extrabold text-xs flex items-center justify-between gap-2 shadow-lg transition active:scale-95"
-                    title="Shortcut: B"
-                  >
-                    <span className="flex items-center gap-1.5">
-                      <Swords className="w-4 h-4" /> {t('toBP', lang)}
-                    </span>
-                    <kbd className="px-1.5 py-0.5 rounded bg-black/25 text-[10px] font-mono">B</kbd>
-                  </button>
-                )}
-                {isMyBattle && prompt.can_to_m2 && (
-                  <button
-                    onClick={() => onAction({ cmd: 'to_m2' })}
-                    className="px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-600 to-sky-500 hover:brightness-110 text-white font-extrabold text-xs flex items-center justify-between gap-2 shadow-lg transition active:scale-95"
-                    title="Shortcut: M"
-                  >
-                    <span>{t('toM2', lang)}</span>
-                    <kbd className="px-1.5 py-0.5 rounded bg-black/25 text-[10px] font-mono">M</kbd>
-                  </button>
-                )}
-                {(isMyIdle && prompt.can_to_ep) || (isMyBattle && prompt.can_to_ep) ? (
-                  <button
-                    onClick={() => onAction({ cmd: 'to_ep' })}
-                    className="px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:brightness-110 text-obsidian font-black text-xs flex items-center justify-between gap-2 shadow-goldglow transition active:scale-95"
-                    title="Shortcut: E"
-                  >
-                    <span>{t('toEP', lang)}</span>
-                    <kbd className="px-1.5 py-0.5 rounded bg-black/15 text-[10px] font-mono">E</kbd>
-                  </button>
-                ) : null}
-              </div>
-              {beginnerHelp && (
-                <div className="text-[10px] text-slate-500 text-right leading-snug pr-1">
-                  {lang === 'de' ? 'Rechtsklick = Details pinnen' : 'Right-click = pin details'}
+              {/* Desktop Right Sidecar (anchored right beside the playmat — zero dead space!) */}
+              <div className="hidden lg:flex shrink-0 w-[172px] xl:w-[180px] h-full py-1 flex-col justify-center items-stretch gap-2.5 z-10">
+                <div className="flex flex-col items-stretch gap-2 w-full">
+                  <div className="px-2.5 py-1.5 rounded-xl bg-abyss/80 border border-borderline/70 text-center">
+                    <div className="text-[9px] font-bold uppercase tracking-widest text-slate-400">
+                      {lang === 'de' ? 'Aktuelle Phase' : 'Current Phase'}
+                    </div>
+                    <div className="text-xs font-black text-gold mt-0.5">{currentPhaseLabel}</div>
+                  </div>
+
+                  {isMyIdle && prompt.can_to_bp && (
+                    <button
+                      onClick={() => onAction({ cmd: 'to_bp' })}
+                      className="px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-rose-500 hover:brightness-110 text-white font-extrabold text-xs flex items-center justify-between gap-2 shadow-lg transition active:scale-95"
+                      title="Shortcut: B"
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <Swords className="w-4 h-4" /> {t('toBP', lang)}
+                      </span>
+                      <kbd className="px-1.5 py-0.5 rounded bg-black/25 text-[10px] font-mono">B</kbd>
+                    </button>
+                  )}
+                  {isMyBattle && prompt.can_to_m2 && (
+                    <button
+                      onClick={() => onAction({ cmd: 'to_m2' })}
+                      className="px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-600 to-sky-500 hover:brightness-110 text-white font-extrabold text-xs flex items-center justify-between gap-2 shadow-lg transition active:scale-95"
+                      title="Shortcut: M"
+                    >
+                      <span>{t('toM2', lang)}</span>
+                      <kbd className="px-1.5 py-0.5 rounded bg-black/25 text-[10px] font-mono">M</kbd>
+                    </button>
+                  )}
+                  {(isMyIdle && prompt.can_to_ep) || (isMyBattle && prompt.can_to_ep) ? (
+                    <button
+                      onClick={() => onAction({ cmd: 'to_ep' })}
+                      className="px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:brightness-110 text-obsidian font-black text-xs flex items-center justify-between gap-2 shadow-goldglow transition active:scale-95"
+                      title="Shortcut: E"
+                    >
+                      <span>{t('toEP', lang)}</span>
+                      <kbd className="px-1.5 py-0.5 rounded bg-black/15 text-[10px] font-mono">E</kbd>
+                    </button>
+                  ) : null}
+
+                  {!isPvP && state.paused && (
+                    <div className="pt-1 flex flex-col gap-1.5">
+                      <button
+                        type="button"
+                        onClick={onStepBot}
+                        className="px-3 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyanfx text-cyan-200 font-bold text-xs flex items-center justify-center gap-1.5"
+                      >
+                        <SkipForward className="w-3.5 h-3.5" /> {t('step', lang)}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onUpdateSettings({ paused: false })}
+                        className="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-gold text-gold font-bold text-[11px] flex items-center justify-center gap-1.5"
+                      >
+                        <Play className="w-3 h-3" /> {t('resume', lang)}
+                      </button>
+                    </div>
+                  )}
                 </div>
-              )}
+                {beginnerHelp && (
+                  <div className="text-[10px] text-slate-500 text-center leading-snug">
+                    {lang === 'de' ? 'Rechtsklick = Details pinnen' : 'Right-click = pin details'}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
@@ -1807,9 +2061,9 @@ export const DuelArena: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Player Hand Fan — Crisp, Large Cards Lifting Smoothly on Hover! */}
-          <div className="shrink-0 w-full overflow-x-auto pt-3.5 pb-0.5 safe-bottom">
-            <div className="flex items-end gap-2 sm:gap-2.5 w-max mx-auto px-3 h-[98px] sm:h-[112px] xl:h-[124px]">
+          {/* Player Hand Fan — Crisp Cards Lifting Smoothly on Hover! */}
+          <div className="shrink-0 w-full overflow-x-auto pt-3 pb-0.5 safe-bottom">
+            <div className="flex items-end gap-2 sm:gap-2.5 w-max mx-auto px-3 h-[88px] sm:h-[98px] xl:h-[108px]">
               {p0.hand.map((c) => {
                 const key = `${c.controller}:${c.location}:${c.sequence}`;
                 const acts = !fieldTargetMode ? actionsByKey.get(key) || [] : [];
@@ -1837,7 +2091,7 @@ export const DuelArena: React.FC<Props> = ({
                       pinInspect(c.code, c);
                     }}
                     onClick={() => handleCardClick(c)}
-                    className={`relative shrink-0 h-[92px] sm:h-[106px] xl:h-[118px] aspect-[59/86] rounded-lg border-2 transition-transform duration-150 hover:-translate-y-3 hover:scale-105 hover:z-20 ${
+                    className={`relative shrink-0 h-[84px] sm:h-[94px] xl:h-[104px] aspect-[59/86] rounded-lg border-2 transition-transform duration-150 hover:-translate-y-3 hover:scale-105 hover:z-20 ${
                       proactive && beginnerHelp
                         ? 'border-cyanfx playable-glow -translate-y-1'
                         : proactive
@@ -1892,29 +2146,6 @@ export const DuelArena: React.FC<Props> = ({
               onSubmit={onAction}
               onUndo={onUndo}
             />
-          )}
-
-          {/* Floating Bottom-Right Quick Coach Pill (Desktop when right module is closed) */}
-          {!rightDrawerOpen && allowCoach && (
-            <button
-              type="button"
-              onClick={() => {
-                setRightTab('coach');
-                setRightDrawerOpen(true);
-              }}
-              className="hidden lg:flex items-center gap-2 absolute right-3 bottom-3 z-20 px-3.5 py-2 rounded-full bg-gradient-to-r from-cyan-950/95 to-abyss/95 hover:from-cyan-900 hover:to-panel border border-cyan-400/60 text-xs font-extrabold text-cyan-100 shadow-2xl backdrop-blur-md transition hover:scale-105"
-              title={lang === 'de' ? 'KI-Coach öffnen (C)' : 'Open AI Coach (C)'}
-            >
-              {coachLoading ? (
-                <Loader2 className="w-4 h-4 animate-spin text-gold" />
-              ) : (
-                <Sparkles className="w-4 h-4 text-gold" />
-              )}
-              <span>{lang === 'de' ? 'KI-Coach' : 'AI Coach'}</span>
-              <kbd className="px-1.5 py-0.2 rounded bg-obsidian/80 border border-borderline text-[10px] font-mono text-slate-300">
-                C
-              </kbd>
-            </button>
           )}
         </main>
 

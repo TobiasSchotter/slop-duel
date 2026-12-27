@@ -55,6 +55,25 @@
     linear-gradient(180deg, rgba(15, 23, 42, 0.95) 0%, rgba(8, 13, 26, 0.98) 100%);
 }
 
+/* Master-Duel centered cockpit geometry:
+   Playmat fills 100% of available vertical stage height at 1.15:1 ratio while
+   leaving guaranteed room on lg+ for anchored Left (LP) and Right (Phase) sidecars! */
+.playmat-stage {
+  container-type: size;
+}
+
+.playmat-frame {
+  width: min(100cqw, calc(100cqh * 1.15));
+  height: min(100cqh, calc(100cqw / 1.15));
+}
+
+@media (min-width: 1024px) {
+  .playmat-frame {
+    width: min(calc(100cqw - 404px), calc(100cqh * 1.15));
+    height: min(100cqh, calc((100cqw - 404px) / 1.15));
+  }
+}
+
 @keyframes attackSlash {
   0% {
     opacity: 0;

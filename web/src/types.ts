@@ -62,6 +62,12 @@ export interface CardView {
   disabled?: boolean;
 }
 
+export interface PlayerHintView {
+  desc: number;
+  code?: number;
+  text: string;
+}
+
 export interface PlayerBoard {
   lp: number;
   deck_count: number;
@@ -73,6 +79,7 @@ export interface PlayerBoard {
   banished: CardView[];
   extra: CardView[];
   deck?: number[];
+  active_hints?: PlayerHintView[];
 }
 
 export interface ChainLinkView {

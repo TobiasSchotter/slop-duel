@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { BookOpen, Globe, Home, Layers, Loader2, Swords, Trophy, User } from 'lucide-react';
+import { BookOpen, Globe, Layers, Loader2, Swords, Trophy, User } from 'lucide-react';
 import {
   createPvPRoom,
   fetchAuthMe,
@@ -634,16 +634,10 @@ export const App: React.FC = () => {
 
   return (
     <div className={`${inLiveDuelView ? 'h-dvh-safe overflow-hidden' : 'min-h-dvh-safe'} flex flex-col bg-obsidian text-slate-100`}>
-      {/* Top Navbar */}
+      {/* Top Navbar (hidden during live duel so DuelArena renders one clean unified top bar!) */}
+      {!inLiveDuelView && (
       <header className="safe-top h-11 px-2 sm:px-4 bg-abyss/95 border-b border-borderline flex items-center justify-between gap-1.5 sm:gap-2 sticky top-0 z-20 backdrop-blur">
         <div className="flex items-center gap-1 sm:gap-2 min-w-0">
-          <a
-            href="https://slopgranate.de"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-gold hover:bg-panel transition shrink-0"
-            title={lang === 'de' ? 'Zurück zu slopgranate.de' : 'Back to slopgranate.de'}
-          >
-            <Home className="w-4 h-4" />
-          </a>
           <button onClick={() => setTab('duel')} className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <img src="/icon.svg" alt="" className="w-6 h-6 shrink-0" />
             <div className="text-left leading-tight flex items-baseline gap-2">
@@ -727,6 +721,7 @@ export const App: React.FC = () => {
           </button>
         </div>
       </header>
+      )}
 
       {/* Disconnected Banner with 1-Click Seamless Resume (Live Duel & PvP Waiting Room)! */}
       {wsDisconnected && (duelState || pvpRoom) && (
@@ -817,6 +812,8 @@ export const App: React.FC = () => {
                 }}
                 onBackLobby={handleBackLobby}
                 onOpenRules={() => setRulesDrawer(true)}
+                onNavigateTab={(next) => setTab(next)}
+                onToggleLang={toggleLang}
               />
             </div>
           )}

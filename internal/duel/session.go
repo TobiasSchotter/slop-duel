@@ -88,6 +88,7 @@ type Session struct {
 	turnActs       map[actKey]int
 	actOrder       []actKey
 	lastSelectHint [2]uint64
+	playerHints    [2][]PlayerHintView
 
 	speed      string
 	paused     bool
@@ -201,6 +202,7 @@ func (s *Session) initDuel() error {
 	s.turnActs = make(map[actKey]int)
 	s.actOrder = nil
 	s.lastSelectHint = [2]uint64{}
+	s.playerHints = [2][]PlayerHintView{}
 	s.botNoteDE = ""
 	s.botNoteEN = ""
 	s.lastEvent = nil
@@ -977,6 +979,60 @@ func (s *Session) consumeEventLocked(m ocgcore.RawMessage) {
 		desc := r.U64()
 		if htype == ocgcore.HintSelectMsg && pl < 2 {
 			s.lastSelectHint[pl] = desc
+		} else if htype == ocgcore.HintCard && desc > 0 {
+			code := uint32(desc)
+			nameDE, nameEN := cardNames(s.cat, code)
+			s.addLog("info", code,
+				fmt.Sprintf("Effekt angewendet: %s", nameDE),
+				fmt.Sprintf("Effect applied: %s", nameEN))
+		}
+
+	case ocgcore.MsgPlayerHint:
+		pl := r.U8() & 1
+		htype := r.U8()
+		desc := r.U64()
+		switch htype {
+		case ocgcore.PhintDescAdd:
+			cardID := uint32(desc >> 20)
+			if cardID == 0 && desc >= 16 && (desc>>20) == 0 {
+				// Legacy 32-bit stringid fallback only when not a system string
+				if s.cat.ResolveEffectString(desc) == "" {
+					cardID = uint32(desc >> 4)
+				}
+			}
+			txt := s.cat.ResolveEffectString(desc)
+			if txt == "" && cardID > 0 {
+				nameDE, _ := cardNames(s.cat, cardID)
+				txt = nameDE
+			}
+			if txt != "" {
+				dup := false
+				for _, existing := range s.playerHints[pl] {
+					if existing.Desc == desc {
+						dup = true
+						break
+					}
+				}
+				if !dup {
+					s.playerHints[pl] = append(s.playerHints[pl], PlayerHintView{
+						Desc: desc,
+						Code: cardID,
+						Text: txt,
+					})
+				}
+				pDE, pEN := s.playerLabel(pl)
+				s.addPlayerLog(pl, "info", cardID,
+					fmt.Sprintf("Aktiver Effekt (%s): %s", pDE, txt),
+					fmt.Sprintf("Active effect (%s): %s", pEN, txt))
+			}
+		case ocgcore.PhintDescRemove:
+			cur := s.playerHints[pl]
+			for i, h := range cur {
+				if h.Desc == desc {
+					s.playerHints[pl] = append(cur[:i], cur[i+1:]...)
+					break
+				}
+			}
 		}
 
 	case ocgcore.MsgNewTurn:
@@ -1470,15 +1526,16 @@ func (s *Session) snapshotForLocked(viewer uint8) BoardState {
 		isOpp := slot == 1
 
 		pb := PlayerBoard{
-			LP:         s.lp[rawP],
-			DeckCount:  int(s.duel.QueryCount(rawP, ocgcore.LocationDeck)),
-			ExtraCount: int(s.duel.QueryCount(rawP, ocgcore.LocationExtra)),
-			Hand:       []CardView{},
-			MZone:      make([]*CardView, 7),
-			SZone:      make([]*CardView, 6),
-			Grave:      []CardView{},
-			Banished:   []CardView{},
-			Extra:      []CardView{},
+			LP:          s.lp[rawP],
+			DeckCount:   int(s.duel.QueryCount(rawP, ocgcore.LocationDeck)),
+			ExtraCount:  int(s.duel.QueryCount(rawP, ocgcore.LocationExtra)),
+			Hand:        []CardView{},
+			MZone:       make([]*CardView, 7),
+			SZone:       make([]*CardView, 6),
+			Grave:       []CardView{},
+			Banished:    []CardView{},
+			Extra:       []CardView{},
+			ActiveHints: append([]PlayerHintView(nil), s.playerHints[rawP]...),
 		}
 
 		// Hand (mask opponent's non-public hand cards)

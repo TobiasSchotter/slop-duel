@@ -181,10 +181,15 @@ const (
 	MsgAnnounceAttrib     uint8 = 141
 	MsgAnnounceCard       uint8 = 142
 	MsgAnnounceNumber     uint8 = 143
+	MsgPlayerHint         uint8 = 165
 )
 
 const (
 	HintSelectMsg uint8 = 3
+	HintCard      uint8 = 10
+
+	PhintDescAdd    uint8 = 6
+	PhintDescRemove uint8 = 7
 )
 
 // Opcodes for MSG_ANNOUNCE_CARD RPN filter (from third_party/ocgcore/ocgapi_constants.h)

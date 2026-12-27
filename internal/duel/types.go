@@ -29,18 +29,27 @@ type CardView struct {
 	Disabled    bool     `json:"disabled,omitempty"`
 }
 
+// PlayerHintView represents an active lingering player-level effect from ocgcore MSG_PLAYER_HINT
+// (e.g., extra Normal Summon from Funny Dark Rabbit, Attribute/Summon locks from Dominus traps, etc.).
+type PlayerHintView struct {
+	Desc uint64 `json:"desc"`
+	Code uint32 `json:"code,omitempty"`
+	Text string `json:"text"`
+}
+
 // PlayerBoard holds every zone for one player (0 = Human, 1 = Bot).
 type PlayerBoard struct {
-	LP         int         `json:"lp"`
-	DeckCount  int         `json:"deck_count"`
-	ExtraCount int         `json:"extra_count"`
-	Hand       []CardView  `json:"hand"`
-	MZone      []*CardView `json:"mzone"` // 7 slots: 0..4 Main Monster Zones, 5..6 Extra Monster Zones
-	SZone      []*CardView `json:"szone"` // 6 slots: 0..4 Spell/Trap Zones (0 & 4 also Pendulum in MR5), 5 Field Spell
-	Grave      []CardView  `json:"grave"`
-	Banished   []CardView  `json:"banished"`
-	Extra      []CardView  `json:"extra"`          // Populated for Player 0 (own Extra Deck) + face-up Pendulums
-	Deck       []uint32    `json:"deck,omitempty"` // Sorted multiset of remaining Main Deck card IDs (Player 0 only; never exposes draw order)
+	LP          int              `json:"lp"`
+	DeckCount   int              `json:"deck_count"`
+	ExtraCount  int              `json:"extra_count"`
+	Hand        []CardView       `json:"hand"`
+	MZone       []*CardView      `json:"mzone"` // 7 slots: 0..4 Main Monster Zones, 5..6 Extra Monster Zones
+	SZone       []*CardView      `json:"szone"` // 6 slots: 0..4 Spell/Trap Zones (0 & 4 also Pendulum in MR5), 5 Field Spell
+	Grave       []CardView       `json:"grave"`
+	Banished    []CardView       `json:"banished"`
+	Extra       []CardView       `json:"extra"`                  // Populated for Player 0 (own Extra Deck) + face-up Pendulums
+	Deck        []uint32         `json:"deck,omitempty"`         // Sorted multiset of remaining Main Deck card IDs (Player 0 only; never exposes draw order)
+	ActiveHints []PlayerHintView `json:"active_hints,omitempty"` // Active lingering player effects (MSG_PLAYER_HINT)
 }
 
 // ChainLinkView represents one active link on the visual Chain Stack.
